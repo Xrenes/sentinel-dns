@@ -1,14 +1,95 @@
-# Sentinel DNS — DNS Firewall Dashboard
+# Sentinel DNS — DNS Firewall for a Lab Network
 
-CSE 324 lab project #4: a DNS server for a lab network with a DNS firewall, an ML detector and a
-web dashboard. **BIND 9 answers the queries; Sentinel manages it**: zones, firewall rules and the query
-history live in SQLite, and every change made in the dashboard or with the `dnsctl` terminal tool is
-written to BIND's configuration, zone files and response-policy zone, checked with `named-checkzone` /
-`named-checkconf` and applied with `rndc`. named's query log flows back into the dashboard. Without
-BIND, the same app runs as a self-contained demo with simulated traffic.
+CSE 324 lab project #4 · Team $# · section 66_B1 · 7 weeks (5 Nov – 23 Dec 2026) · **now in week 4**
 
-**Lab VM deployment (VirtualBox, Ubuntu 24.04): [`docs/DEPLOY.md`](docs/DEPLOY.md)** · interfaces and
-file layout: [`docs/BIND_INTEGRATION.md`](docs/BIND_INTEGRATION.md) · design: [`docs/DESIGN.md`](docs/DESIGN.md)
+A DNS server for a lab network with a DNS firewall, an ML detector and a web dashboard.
+**BIND 9 answers the queries; Sentinel manages it.** Zones, firewall rules and query history live in
+SQLite, and every change is written to BIND's configuration, zone files and response-policy zone (RPZ),
+checked with `named-checkzone` / `named-checkconf` and applied with `rndc`.
+
+**Live UI demo: https://xrenes.github.io/sentinel-dns/** (source: [`demo-site/`](demo-site/)) — a static,
+clickable copy of the dashboard with sample data.
+**Proposal:** [`docs/proposal/`](docs/proposal/)
+
+## Progress tracker
+
+| Week | Dates | Milestone | Status |
+|------|-------|-----------|--------|
+| W1 | 5–11 Nov | Planning & proposal slides | ✅ Done |
+| W2 | 12–18 Nov | Proposal presentation (12 Nov); basic DNS: BIND, zones, recursion, RPZ, database | ✅ Done |
+| W3 | 19–25 Nov | DNSSEC & threat feeds; records page | ✅ Done |
+| W4 | 26 Nov–2 Dec | Firewall & management: validation, rate limiting, allow/block rules, policies page, `dnsctl` | 🔄 Current week — done, plus per-device blocking |
+| W5 | 3–9 Dec | All features complete: integration on the VM, AppArmor, HTTPS, login security, users & roles | 🔄 Code done; VM to be rebuilt for integration |
+| W6 | 10–16 Dec | Testing & measurement | 🔄 468 automated tests pass (97% coverage); fresh VM measurements pending |
+| W7 | 17–23 Dec | Final report, demo & submission | ⬜ Planned |
+
+Legend: ✅ done · 🔄 in progress · ⬜ planned
+
+### Week-by-week tasks
+
+<details open>
+<summary><b>W1 — Planning & proposal</b> ✅</summary>
+
+- [x] VM, network, static IP; slides: title, problem, scope — *Sayed Ifti Ahmed*
+- [x] Study DNSSEC; slides: OS concepts, design — *Mackrajul*
+- [x] Select threat feeds; slides: tools, plan, work split — *MD. Kaikobad*
+- [x] Dashboard mock-up; slides: timeline, challenges, demo — *Rituparna Banik*
+</details>
+
+<details open>
+<summary><b>W2 — Proposal presentation & basic DNS</b> ✅</summary>
+
+- [x] Proposal presented (12 Nov)
+- [x] BIND, both zones (`lab.local` + reverse), all record types — *Sayed Ifti Ahmed*
+- [x] Recursion ACL, forwarders — *Mackrajul*
+- [x] RPZ zone set up — *MD. Kaikobad*
+- [x] Database & dashboard skeleton (static UI demo) — *Rituparna Banik*
+</details>
+
+<details open>
+<summary><b>W3 — DNSSEC & feeds</b> ✅</summary>
+
+- [x] Record tests, reverse zone — *Sayed Ifti Ahmed*
+- [x] Keys, signing, DS record — *Mackrajul*
+- [x] Feed download & parsing (StevenBlack, Phishing Army, URLhaus, EasyPrivacy, NoCoin) — *MD. Kaikobad*
+- [x] Records page — *Rituparna Banik*
+</details>
+
+<details open>
+<summary><b>W4 — Firewall & management</b> 🔄 current week</summary>
+
+- [x] `install.sh` — *Sayed Ifti Ahmed*
+- [x] Validation, rate limiting — *Mackrajul*
+- [x] Categories, allow/block rules, **per-device blocking** — *MD. Kaikobad*
+- [x] Policies page, `dnsctl` — *Rituparna Banik*
+</details>
+
+<details>
+<summary><b>W5 — All features complete</b></summary>
+
+- [ ] Integrate all parts on the VM (VM to be rebuilt) — *Sayed Ifti Ahmed*
+- [x] Permissions, AppArmor, HTTPS, login security — *Mackrajul*
+- [x] systemd timer, threat log — *MD. Kaikobad*
+- [x] Users & roles, analytics — *Rituparna Banik*
+</details>
+
+<details>
+<summary><b>W6 — Testing & measurement</b></summary>
+
+- [ ] Full install test, bug fixes — *Sayed Ifti Ahmed*
+- [ ] Security tests — *Mackrajul*
+- [x] Firewall tests — *MD. Kaikobad*
+- [ ] `measure.sh` written; measurements on the rebuilt VM — *Rituparna Banik*
+</details>
+
+<details>
+<summary><b>W7 — Final report, demo & submission</b></summary>
+
+- [ ] Report sections; demo: records — *Sayed Ifti Ahmed*
+- [ ] Report sections; demo: DNSSEC — *Mackrajul*
+- [ ] Report sections; demo: blocking — *MD. Kaikobad*
+- [ ] Report editing; demo: dashboard — *Rituparna Banik*
+</details>
 
 ## Team $# (CSE 324, section 66_B1)
 
@@ -18,20 +99,6 @@ file layout: [`docs/BIND_INTEGRATION.md`](docs/BIND_INTEGRATION.md) · design: [
 | Rituparna Banik | 241-15-726 | [@RituparnaBanik](https://github.com/RituparnaBanik) | Dashboard, `dnsctl`, testing and measurements |
 | All Mackrajul | 241-15-691 | | DNSSEC and server hardening |
 | MD. KAIKOBAD | 232-15-654 | | DNS firewall and threat feeds |
-
-## Progress (timeline from the project proposal, 5 Nov – 23 Dec 2026)
-
-We are in **week 4 of 7** (26 Nov – 2 Dec: firewall and management).
-
-| Week | Dates | Planned milestone | Status |
-|------|-------|-------------------|--------|
-| W1 | 5–11 Nov | Planning, proposal slides, VM and network | Done |
-| W2 | 12–18 Nov | Proposal presentation (12 Nov); BIND, zones, all record types | Done |
-| W3 | 19–25 Nov | DNSSEC signing, threat-feed download | Done |
-| W4 | 26 Nov–2 Dec | Firewall rules, categories, dashboard policies, `dnsctl` | Done, plus per-device blocking |
-| W5 | 3–9 Dec | Hardening, users and roles, integration on the VM (feature freeze) | Code done; VM to be rebuilt |
-| W6 | 10–16 Dec | Full test plan and measurements | Tests pass (468, 97% coverage); fresh VM measurements pending |
-| W7 | 17–23 Dec | Final report, demo and submission | Report drafted |
 
 ## Features
 
@@ -143,7 +210,9 @@ cli/dnsctl.py       terminal tool (same change services as the dashboard)
 web/                Flask app: auth, security, page views, JSON API (/api/*)
   templates/        Jinja pages                                static/       CSS, JS modules, icons, font, Chart.js
 deploy/             systemd unit, nginx site, AppArmor override, dnsctl wrapper, service settings
-scripts/            install.sh (VM), measure.sh (test plan), client_latency.py (LAN client), vm/setup-vm.ps1
+scripts/            install.sh (VM), measure.sh (test plan), client_latency.py (LAN client), vm/setup-vm.ps1,
+                    build_static_demo.py (rebuilds demo-site/)
+demo-site/          static, clickable copy of the dashboard with sample data (GitHub Pages)
 tests/              pytest suite (tests/e2e = browser, tests/integration = live BIND)
 docs/               REPORT.md (project report), DESIGN.md, BIND_INTEGRATION.md, DEPLOY.md, DEMO.md (demo script),
                     results/ (measurements), report/img/ (screenshots)
