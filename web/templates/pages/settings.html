@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, panel_head %}
+
+{% block content %}
+<form id="settings-form" novalidate>
+<section class="two-col">
+  <article class="panel reveal" style="--i:0">
+    {{ panel_head('Upstream Forwarders', 'router') }}
+    <div class="panel-body">
+      <div class="field">
+        <span class="field-label">Resolvers used for names outside your zones</span>
+        <div class="tag-editor" id="forwarders" data-kind="ip" data-placeholder="Add IP, e.g. 9.9.9.9"></div>
+        <span class="field-error" data-error="forwarders"></span>
+      </div>
+      <p class="muted-note">The first forwarder is also used by the Query Tester. Press Enter to add.</p>
+    </div>
+  </article>
+  <article class="panel reveal" style="--i:1">
+    {{ panel_head('Access Control (ACL)', 'lock') }}
+    <div class="panel-body">
+      <div class="field">
+        <span class="field-label">Networks allowed to use recursion</span>
+        <div class="tag-editor" id="acl" data-kind="cidr" data-placeholder="Add network, e.g. 10.0.0.0/8"></div>
+        <span class="field-error" data-error="acl"></span>
+      </div>
+      <p class="muted-note">On the DNS server this becomes BIND's allow-recursion list (applied with rndc reconfig); other clients get REFUSED, which prevents open-resolver abuse.</p>
+    </div>
+  </article>
+</section>
+
+<section class="two-col section">
+  <article class="panel reveal" style="--i:2">
+    {{ panel_head('Logging & Privacy', 'eye-off') }}
+    <div class="panel-body stack-form">
+      <label class="field">
+        <span class="field-label">Query-log retention (days)</span>
+        <input class="input input-narrow" type="number" name="retention_days" min="1" max="90" required>
+        <span class="field-error" data-error="retention_days"></span>
+      </label>
+      <label class="switch-row">
+        <span><span class="switch-title">Anonymize client IPs</span>
+          <span class="muted-note">Store 192.168.56.0 instead of the full address in new log entries.</span></span>
+        <span class="switch"><input type="checkbox" name="anonymize_clients"><span class="track"></span><span class="thumb"></span></span>
+      </label>
+    </div>
+  </article>
+  <article class="panel reveal" style="--i:3">
+    {{ panel_head('Rate Limiting', 'gauge') }}
+    <div class="panel-body stack-form">
+      <label class="field">
+        <span class="field-label">Responses per second per client (RRL)</span>
+        <input class="input input-narrow" type="number" name="rrl_rps" min="1" max="1000" required>
+        <span class="field-error" data-error="rrl_rps"></span>
+      </label>
+      <p class="muted-note">Response Rate Limiting (written to BIND's options and applied with rndc reconfig) stops the server being used in DNS amplification attacks.</p>
+    </div>
+  </article>
+</section>
+</form>
+
+<section class="two-col section">
+  <article class="panel reveal" style="--i:4">
+    {% call panel_head('DNSSEC', 'key-round') %}
+    <div class="panel-actions">
+      <button class="btn" type="button" id="resign-btn" data-admin>{{ icon('refresh-cw') }}<span>Re-sign Zone</span></button>
+    </div>
+    {% endcall %}
+    <div class="panel-body">
+      <dl class="info-grid" id="dnssec-info"></dl>
+      <div class="field section-sm">
+        <div class="range-head"><span class="field-label">DS record (give this to the parent zone)</span>
+          <button class="icon-btn" type="button" id="copy-ds" aria-label="Copy DS record" title="Copy">{{ icon('copy', 'icon-sm') }}</button></div>
+        <pre class="code code-inline" id="ds-record">—</pre>
+      </div>
+    </div>
+  </article>
+  <article class="panel reveal" style="--i:5">
+    {{ panel_head('System', 'server') }}
+    <div class="panel-body"><dl class="info-grid" id="system-info"></dl></div>
+  </article>
+</section>
+
+<div class="save-bar" id="save-bar" role="region" aria-label="Unsaved changes">
+  <span class="save-text">{{ icon('info', 'icon-sm') }}<span>You have unsaved changes</span></span>
+  <span class="save-actions">
+    <button class="btn btn-ghost" type="button" id="discard-btn">Discard</button>
+    <button class="btn btn-primary" type="button" id="save-btn" data-admin>{{ icon('save') }}<span>Save Changes</span></button>
+  </span>
+</div>
+{% endblock %}

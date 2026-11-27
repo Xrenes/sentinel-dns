@@ -1,0 +1,10 @@
+# Sentinel DNS (appended to /etc/apparmor.d/local/usr.sbin.named by scripts/install.sh):
+# named writes the query log and signs the zones Sentinel generates.
+/var/log/named/ rw,
+/var/log/named/** rw,
+/etc/bind/sentinel/ r,
+/etc/bind/sentinel/** r,
+/var/lib/bind/sentinel/ rw,
+/var/lib/bind/sentinel/** rw,
+/var/lib/bind/keys/ rw,
+/var/lib/bind/keys/** rw,

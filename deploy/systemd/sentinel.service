@@ -1,0 +1,34 @@
+[Unit]
+Description=Sentinel DNS dashboard (manages the local BIND 9 server)
+Documentation=file:///opt/sentinel/docs/DEPLOY.md
+After=network-online.target named.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sentinel
+Group=sentinel
+SupplementaryGroups=bind
+EnvironmentFile=/etc/sentinel/sentinel.env
+WorkingDirectory=/opt/sentinel
+ExecStart=/opt/sentinel/.venv/bin/python run.py
+Restart=on-failure
+RestartSec=3
+
+# Hardening: the dashboard may only write its database and the files it generates for BIND.
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/sentinel/instance /etc/bind/sentinel /var/lib/bind/sentinel
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, panel_head, skeleton_rows %}
+
+{% block content %}
+<section class="kpi-grid">
+  <article class="card kpi reveal" style="--i:0">
+    <div class="kpi-label">{{ icon('layers', 'icon-sm') }}Active Categories</div>
+    <div class="kpi-value tone-blue" id="kpi-active">0</div>
+    <div class="kpi-sub" id="kpi-active-sub">of 10 categories</div>
+  </article>
+  <article class="card kpi reveal" style="--i:1">
+    <div class="kpi-label">{{ icon('ban', 'icon-sm') }}Blocked Domains</div>
+    <div class="kpi-value tone-red" id="kpi-domains">0</div>
+    <div class="kpi-sub">across enabled categories</div>
+  </article>
+  <article class="card kpi reveal" style="--i:2">
+    <div class="kpi-label">{{ icon('list', 'icon-sm') }}Custom Rules</div>
+    <div class="kpi-value tone-green" id="kpi-rules">0</div>
+    <div class="kpi-sub" id="kpi-rules-sub">0 block · 0 allow</div>
+  </article>
+  <article class="card kpi reveal" style="--i:3">
+    <div class="kpi-label">{{ icon('brain', 'icon-sm') }}ML Threshold</div>
+    <div class="kpi-value tone-amber" id="kpi-ml">0.00</div>
+    <div class="kpi-sub" id="kpi-ml-sub">auto-block</div>
+  </article>
+</section>
+
+<section class="panel section reveal" style="--i:4">
+  {% call panel_head('Blocklist Categories', 'shield') %}
+  <div class="panel-actions">
+    <span class="muted-note" id="sync-note">—</span>
+    <button class="btn" id="sync-btn" type="button" data-admin>{{ icon('refresh-cw') }}<span>Sync Feeds</span></button>
+  </div>
+  {% endcall %}
+  <div class="panel-body">
+    <div class="cat-grid" id="cat-grid">{{ skeleton_rows(8, 'cat-card') }}</div>
+  </div>
+</section>
+
+<section class="split section">
+  <article class="panel reveal" style="--i:5">
+    {{ panel_head('Custom Rules', 'list') }}
+    <div class="panel-body" data-admin-only>
+      <form class="rule-form" id="rule-form" novalidate>
+        <label class="field rule-domain">
+          <span class="field-label">Domain</span>
+          <span class="input-icon">{{ icon('globe') }}<input class="input" name="domain" placeholder="example.com" maxlength="253" autocomplete="off" required></span>
+          <span class="field-error"></span>
+        </label>
+        <label class="field">
+          <span class="field-label">Action</span>
+          <select class="select" name="action"><option value="block">Block</option><option value="allow">Allow</option></select>
+          <span class="field-error"></span>
+        </label>
+        <label class="field">
+          <span class="field-label">Category</span>
+          <select class="select" name="category" id="rule-category"></select>
+          <span class="field-error"></span>
+        </label>
+        <label class="field rule-note">
+          <span class="field-label">Note</span>
+          <input class="input" name="note" placeholder="Why this rule exists" maxlength="200" autocomplete="off">
+          <span class="field-error"></span>
+        </label>
+        <button class="btn btn-primary rule-submit" type="submit">{{ icon('plus') }}<span>Add Rule</span></button>
+      </form>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Domain</th><th>Action</th><th>Category</th><th>Note</th><th>Added</th><th class="actions"></th></tr></thead>
+        <tbody id="rules-body"><tr><td colspan="6" class="empty">Loading rules…</td></tr></tbody>
+      </table>
+    </div>
+  </article>
+
+  <article class="panel reveal" style="--i:6">
+    {{ panel_head('ML Detector', 'brain') }}
+    <div class="panel-body ml-panel">
+      <div class="ml-model">
+        <span class="dot dot-green pulse" id="ml-dot"></span>
+        <div>
+          <div class="ml-model-name" id="ml-model">heuristic-v0</div>
+          <div class="muted-note">Lexical model: entropy, length, digits, vowels, keywords and TLD risk.</div>
+        </div>
+      </div>
+      <div class="field">
+        <div class="range-head"><span class="field-label">Block threshold</span><span class="range-value" id="ml-threshold-value">0.85</span></div>
+        <input class="range" type="range" id="ml-threshold" min="0.5" max="0.99" step="0.01" value="0.85" data-admin aria-label="ML block threshold">
+        <div class="range-scale"><span>0.50 · aggressive</span><span>0.99 · cautious</span></div>
+      </div>
+      <label class="switch-row">
+        <span>
+          <span class="switch-title">Auto-block detections</span>
+          <span class="muted-note">Domains above the threshold are answered with NXDOMAIN.</span>
+        </span>
+        <span class="switch"><input type="checkbox" id="ml-auto" data-admin><span class="track"></span><span class="thumb"></span></span>
+      </label>
+      <button class="btn btn-primary" type="button" id="ml-save" data-admin>{{ icon('save') }}<span>Save ML Settings</span></button>
+      <div class="order-list">
+        <div class="field-label">Decision order</div>
+        <ol>
+          <li><span class="badge badge-green">1</span>Allow rules always win</li>
+          <li><span class="badge sev-critical">2</span>Custom block rules</li>
+          <li><span class="badge sev-high">3</span>Threat-intel feeds (enabled categories)</li>
+          <li><span class="badge sev-medium">4</span>ML detector above threshold</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+</section>
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, panel_head %}
+
+{% block content %}
+<section class="sev-grid" id="sev-grid">
+  {% for key, label in [('critical', 'Critical'), ('high', 'High'), ('medium', 'Medium'), ('low', 'Low')] %}
+  <button class="card sev-card sev-card-{{ key }} reveal" style="--i:{{ loop.index0 }}" type="button" data-severity="{{ key }}">
+    <span class="sev-card-label"><span class="badge sev-{{ key }}">{{ label }}</span></span>
+    <span class="sev-card-value" id="sev-{{ key }}">0</span>
+    <span class="sev-card-sub">blocked in window</span>
+  </button>
+  {% endfor %}
+</section>
+
+<section class="panel section reveal" style="--i:4">
+  {% call panel_head('Blocked Queries', 'triangle-alert') %}
+  <div class="panel-actions">
+    <button class="live-toggle is-on" id="live-toggle" type="button" aria-pressed="true"><span class="dot dot-red pulse"></span>LIVE</button>
+  </div>
+  {% endcall %}
+  <form class="filter-bar" id="filters" role="search">
+    <label class="input-icon filter-search">{{ icon('search') }}
+      <input class="input" name="q" placeholder="Search domain or client IP…" autocomplete="off" data-search aria-label="Search">
+    </label>
+    <select class="select" name="category" id="filter-category" aria-label="Category"><option value="">All categories</option></select>
+    <select class="select" name="severity" aria-label="Severity">
+      <option value="">All severities</option><option value="critical">Critical</option><option value="high">High</option>
+      <option value="medium">Medium</option><option value="low">Low</option>
+    </select>
+    <select class="select" name="source" aria-label="Source">
+      <option value="">All sources</option><option value="feed">Threat Intel</option><option value="policy">Policy Rule</option><option value="ml">ML Detector</option>
+    </select>
+    <select class="select" name="range" aria-label="Time range">
+      <option value="1h">Last hour</option><option value="24h" selected>Last 24 hours</option><option value="7d">Last 7 days</option>
+    </select>
+    <button class="btn btn-ghost" type="reset">{{ icon('rotate-ccw') }}<span>Reset</span></button>
+  </form>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Time</th><th>Client</th><th>Domain</th><th>Category</th><th>Source</th><th>Severity</th><th>ML Score</th><th class="actions"></th></tr>
+      </thead>
+      <tbody id="threat-body"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="pager">
+    <span id="pager-info">—</span>
+    <div class="pager-buttons">
+      <button class="btn" type="button" id="prev-page">{{ icon('chevron-left') }}<span>Prev</span></button>
+      <button class="btn" type="button" id="next-page"><span>Next</span>{{ icon('chevron-right') }}</button>
+    </div>
+  </div>
+</section>
+{% endblock %}

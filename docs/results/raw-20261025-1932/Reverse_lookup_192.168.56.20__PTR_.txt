@@ -1,0 +1,22 @@
+
+; <<>> DiG 9.18.39-0ubuntu0.24.04.8-Ubuntu <<>> @127.0.0.1 -x 192.168.56.20
+; (1 server found)
+;; global options: +cmd
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 11340
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+; COOKIE: c2b48eba64f43b0a010000006ade92654895a9118c6bc07a (good)
+;; QUESTION SECTION:
+;20.56.168.192.in-addr.arpa.	IN	PTR
+
+;; ANSWER SECTION:
+20.56.168.192.in-addr.arpa. 3600 IN	PTR	www.lab.local.
+
+;; Query time: 24 msec
+;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)
+;; WHEN: Sun Oct 25 19:36:05 EDT 2026
+;; MSG SIZE  rcvd: 110
+

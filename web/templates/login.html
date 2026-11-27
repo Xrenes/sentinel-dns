@@ -1,0 +1,45 @@
+{% from "macros.html" import icon, stylesheets %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Sign in · {{ app_name }} DNS</title>
+  <link rel="icon" type="image/svg+xml" href="{{ asset('img/logo.svg') }}">
+  {{ stylesheets() }}
+</head>
+<body class="login-page">
+  <div class="login-grid" aria-hidden="true"></div>
+  <div class="login-scan" aria-hidden="true"></div>
+  <main class="login-card">
+    <div class="login-brand">
+      <img class="login-logo" src="{{ asset('img/logo.svg') }}" alt="" width="56" height="56">
+      <h1 class="login-title">{{ app_name | upper }}</h1>
+      <p class="login-sub">DNS FIREWALL · SECURE ACCESS</p>
+    </div>
+    {% if error %}
+    <div class="login-error" role="alert">{{ icon('circle-alert', 'icon-sm') }}<span>{{ error }}</span></div>
+    {% endif %}
+    <form class="login-form" method="post" action="{{ url_for('auth.login_submit', next=request.args.get('next')) }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="field">
+        <span class="field-label">Username</span>
+        <span class="input-icon">{{ icon('user') }}
+          <input class="input" name="username" autocomplete="username" required autofocus maxlength="64" value="{{ username }}">
+        </span>
+      </label>
+      <label class="field">
+        <span class="field-label">Password</span>
+        <span class="input-icon">{{ icon('lock') }}
+          <input class="input" id="password" type="password" name="password" autocomplete="current-password" required maxlength="128">
+          <button class="input-action" type="button" id="toggle-password" aria-label="Show password" aria-pressed="false">{{ icon('eye', 'icon-sm') }}</button>
+        </span>
+      </label>
+      <button class="btn btn-primary btn-block" type="submit">{{ icon('shield-check') }}<span>Authenticate</span></button>
+    </form>
+    <p class="login-foot">AUTHORIZED PERSONNEL ONLY · ALL ACCESS IS LOGGED</p>
+  </main>
+  <script type="module" src="{{ asset('js/pages/login.js') }}"></script>
+</body>
+</html>

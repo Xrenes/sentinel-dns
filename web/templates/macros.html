@@ -1,0 +1,25 @@
+{# Reusable template fragments. Icons come from the local Lucide sprite. #}
+
+{% macro icon(name, cls='') -%}
+<svg class="icon {{ cls }}" aria-hidden="true" focusable="false"><use href="{{ asset('img/icons.svg') }}#{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% macro panel_head(title, icon_name) -%}
+<header class="panel-head">
+  <h2 class="panel-title">{{ icon(icon_name) }}<span>{{ title }}</span></h2>
+  {{ caller() if caller else '' }}
+</header>
+{%- endmacro %}
+
+{% macro skeleton_rows(count, cls='skeleton-row') -%}
+{% for _ in range(count) %}<div class="{{ cls }}"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span></div>{% endfor %}
+{%- endmacro %}
+
+{% macro stylesheets() -%}
+{# Same URL as the @font-face rule in base.css (no version query) so the preload is reused. #}
+<link rel="preload" href="{{ url_for('static', filename='fonts/geist-mono-latin-wght-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ asset('css/base.css') }}">
+<link rel="stylesheet" href="{{ asset('css/components.css') }}">
+<link rel="stylesheet" href="{{ asset('css/pages.css') }}">
+<link rel="stylesheet" href="{{ asset('css/animations.css') }}">
+{%- endmacro %}

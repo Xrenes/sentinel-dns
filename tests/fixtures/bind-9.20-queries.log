@@ -1,0 +1,23 @@
+25-Oct-2026 15:57:17.909 queries: info: client @0x74f6a0c69000 127.0.0.1#41087 (www.example): query: www.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:17.957 queries: info: client @0x74f6a82e0000 127.0.0.1#50594 (www.example): query: www.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:17.993 queries: info: client @0x74f6a322c000 127.0.0.1#44732 (www.example): query: www.example IN AAAA +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:18.033 queries: info: client @0x74f6a5068000 127.0.0.1#53969 (example): query: example IN MX +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:18.061 queries: info: client @0x74f6a82e0000 127.0.0.1#50119 (bad.example): query: bad.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:18.065 rpz: info: client @0x74f6a82e0000 127.0.0.1#50119 (bad.example): rpz QNAME NXDOMAIN rewrite bad.example/A/IN via bad.example.rpz.local
+25-Oct-2026 15:57:18.105 queries: info: client @0x74f69da2d000 127.0.0.1#33164 (x.bad.example): query: x.bad.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:18.105 rpz: info: client @0x74f69da2d000 127.0.0.1#33164 (x.bad.example): rpz QNAME NXDOMAIN rewrite x.bad.example/A/IN via x.bad.example.rpz.local
+25-Oct-2026 15:57:18.145 queries: info: client @0x74f69ca40000 127.0.0.1#50214 (ok.bad.example): query: ok.bad.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:18.185 queries: info: client @0x74f6a5068000 127.0.0.1#56494 (nosuch.example): query: nosuch.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:18.225 queries: info: client @0x74f6a5069c00 127.0.0.1#58121 (www.example): query: www.example IN A +E(0)TK (127.0.0.1)
+25-Oct-2026 15:57:18.277 queries: info: client @0x74f6a0c6ac00 ::1#37333 (www.example): query: www.example IN A +E(0)K (::1)
+25-Oct-2026 15:57:18.313 queries: info: client @0x74f69fa30000 ::1#39702 (bad.example): query: bad.example IN AAAA +E(0)K (::1)
+25-Oct-2026 15:57:18.317 rpz: info: client @0x74f69fa30000 ::1#39702 (bad.example): rpz QNAME NXDOMAIN rewrite bad.example/AAAA/IN via bad.example.rpz.local
+25-Oct-2026 15:57:18.349 queries: info: client @0x74f69ae3b000 127.0.0.1#36590 (nodata.example): query: nodata.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:18.349 rpz: info: client @0x74f69ae3b000 127.0.0.1#36590 (nodata.example): rpz QNAME NODATA rewrite nodata.example/A/IN via nodata.example.rpz.local
+25-Oct-2026 15:57:18.377 queries: info: client @0x74f69fa31c00 127.0.0.1#44760 (drop.example): query: drop.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:18.377 rpz: info: client @0x74f69fa31c00 127.0.0.1#44760 (drop.example): rpz QNAME DROP rewrite drop.example/A/IN via drop.example.rpz.local
+25-Oct-2026 15:57:19.401 queries: info: client @0x74f69da2d000 127.0.0.1#43996 (alias.example): query: alias.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:19.405 rpz: info: client @0x74f69da2d000 127.0.0.1#43996 (alias.example): rpz QNAME NXDOMAIN rewrite bad.example/A/IN via bad.example.rpz.local
+25-Oct-2026 15:57:19.425 queries: info: client @0x74f6a82e0000 127.0.0.1#38639 (www.lab.local): query: www.lab.local IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:19.445 queries: info: client @0x74f69fa31c00 127.0.0.1#49232 (WwW.ExAmPlE): query: WwW.ExAmPlE IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:57:19.469 queries: info: client @0x74f69da2d000 127.0.0.1#34702 (bad.example): query: bad.example IN A -E(0)K (127.0.0.1)

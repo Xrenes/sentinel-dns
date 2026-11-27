@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, panel_head, skeleton_rows %}
+
+{% block content %}
+<section class="zone-grid" id="zone-grid">{{ skeleton_rows(2, 'card zone-card') }}</section>
+
+<section class="panel section reveal" style="--i:2">
+  {% call panel_head('Resource Records', 'globe') %}
+  <div class="panel-actions">
+    <button class="btn" id="zonefile-btn" type="button">{{ icon('file-text') }}<span>Zone File</span></button>
+    <button class="btn btn-primary" id="add-record-btn" type="button" data-admin>{{ icon('plus') }}<span>Add Record</span></button>
+  </div>
+  {% endcall %}
+  <div class="filter-bar">
+    <label class="input-icon filter-search">{{ icon('search') }}
+      <input class="input" id="record-search" placeholder="Filter by name or value…" autocomplete="off" data-search aria-label="Filter records">
+    </label>
+    <div class="chips" id="type-chips" role="group" aria-label="Record type filter"></div>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Name</th><th>Type</th><th>Value</th><th>TTL</th><th>Updated</th><th class="actions"></th></tr></thead>
+      <tbody id="records-body"><tr><td colspan="6" class="empty">Loading records…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

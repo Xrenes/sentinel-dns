@@ -1,0 +1,9 @@
+Database integrity: ok
+OK
+zone lab.local/IN: loaded serial 2026102501
+OK
+zone 56.168.192.in-addr.arpa/IN: loaded serial 2026102501
+OK
+zone rpz.local/IN: loaded serial 1792971162
+OK
+BIND configuration and zones: OK

@@ -1,0 +1,22 @@
+
+; <<>> DiG 9.18.39-0ubuntu0.24.04.8-Ubuntu <<>> @127.0.0.1 phishing-bank.net A
+; (1 server found)
+;; global options: +cmd
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 33902
+;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 2
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+; COOKIE: 069978bcb2b7c0be010000006ade92724362197bf8ceda16 (good)
+;; QUESTION SECTION:
+;phishing-bank.net.		IN	A
+
+;; ADDITIONAL SECTION:
+rpz.local.		300	IN	SOA	ns1.lab.local. hostmaster.lab.local. 1792971162 3600 900 1209600 300
+
+;; Query time: 0 msec
+;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)
+;; WHEN: Sun Oct 25 19:36:18 EDT 2026
+;; MSG SIZE  rcvd: 143
+

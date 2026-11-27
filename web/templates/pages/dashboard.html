@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, panel_head, skeleton_rows %}
+
+{% block content %}
+<section class="stat-grid">
+  <article class="card stat-card reveal" style="--i:0">
+    <div class="stat-top">
+      <div>
+        <div class="stat-value tone-blue" id="stat-queries">0</div>
+        <div class="stat-label">DNS Queries Today</div>
+      </div>
+      {{ icon('globe', 'stat-icon icon-blue') }}
+    </div>
+    <div class="stat-sub tone-green" id="stat-queries-sub">{{ icon('trending-up', 'icon-sm') }}<span class="skeleton">+00% from yesterday</span></div>
+  </article>
+
+  <article class="card stat-card reveal" style="--i:1">
+    <div class="stat-top">
+      <div>
+        <div class="stat-value tone-red" id="stat-blocked">0</div>
+        <div class="stat-label">Threats Blocked</div>
+      </div>
+      {{ icon('shield', 'stat-icon icon-red') }}
+    </div>
+    <div class="stat-sub tone-red">{{ icon('triangle-alert', 'icon-sm') }}<span id="stat-critical" class="skeleton">00 critical threats</span></div>
+  </article>
+
+  <article class="card stat-card reveal" style="--i:2">
+    <div class="stat-top">
+      <div>
+        <div class="stat-value tone-green" id="stat-allowed">0</div>
+        <div class="stat-label">Queries Allowed</div>
+      </div>
+      {{ icon('circle-check', 'stat-icon icon-green') }}
+    </div>
+    <div class="stat-sub tone-muted">{{ icon('activity', 'icon-sm') }}<span id="stat-allow-rate" class="skeleton">00.0% allow rate</span></div>
+  </article>
+
+  <article class="card stat-card reveal" style="--i:3">
+    <div class="stat-top">
+      <div>
+        <div class="stat-value tone-blue" id="stat-latency">0ms</div>
+        <div class="stat-label">Avg Response Time</div>
+      </div>
+      {{ icon('database', 'stat-icon icon-blue') }}
+    </div>
+    <div class="stat-sub tone-green">{{ icon('clock', 'icon-sm') }}<span id="stat-cache" class="skeleton">00.0% cache hit rate</span></div>
+  </article>
+</section>
+
+<section class="two-col section">
+  <article class="panel reveal" style="--i:4">
+    {{ panel_head('Recent Threats Blocked', 'triangle-alert') }}
+    <div class="panel-body">
+      <div class="threat-list" id="threat-list">{{ skeleton_rows(4, 'threat-row') }}</div>
+    </div>
+  </article>
+
+  <article class="panel reveal" style="--i:5">
+    {{ panel_head('Top Blocked Categories', 'circle-x') }}
+    <div class="panel-body">
+      <div class="rank-list" id="category-list">{{ skeleton_rows(6, 'rank-row') }}</div>
+    </div>
+  </article>
+</section>
+
+<section class="panel section reveal" style="--i:6">
+  {{ panel_head('System Status', 'activity') }}
+  <div class="panel-body">
+    <div class="status-grid" id="status-grid">{{ skeleton_rows(4, 'status-card') }}</div>
+  </div>
+</section>
+
+<section class="panel section reveal" style="--i:7">
+  {% call panel_head('Query Traffic · Last 24 Hours', 'chart-column') %}
+  <div class="panel-actions legend">
+    <span><i style="--c:#3b82f6"></i>ALLOWED</span>
+    <span><i style="--c:#ef4444"></i>BLOCKED</span>
+  </div>
+  {% endcall %}
+  <div class="panel-body">
+    <div class="chart-box"><canvas id="traffic-chart" role="img" aria-label="Allowed and blocked queries per hour"></canvas></div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="{{ asset('vendor/chart.umd.min.js') }}"></script>{% endblock %}

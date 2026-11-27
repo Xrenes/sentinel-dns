@@ -1,0 +1,30 @@
+[Unit]
+Description=Sentinel DNS: download the threat feeds and republish the firewall zone
+Documentation=file:///opt/sentinel/docs/DEPLOY.md
+After=network-online.target named.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=sentinel
+Group=sentinel
+SupplementaryGroups=bind
+EnvironmentFile=/etc/sentinel/sentinel.env
+Environment=SENTINEL_CLI_USER=feeds-timer
+WorkingDirectory=/opt/sentinel
+ExecStart=/opt/sentinel/.venv/bin/python -m cli.dnsctl blocklist update
+
+# Same sandbox as the dashboard: it may only write its database and the files it generates for BIND.
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/sentinel/instance /etc/bind/sentinel /var/lib/bind/sentinel
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=

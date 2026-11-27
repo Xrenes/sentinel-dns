@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, panel_head %}
+
+{% block content %}
+<section class="panel query-hero reveal" style="--i:0">
+  {{ panel_head('DNS Query', 'scan-search') }}
+  <div class="panel-body">
+    <form class="query-form" id="query-form" novalidate>
+      <label class="field">
+        <span class="field-label">Domain or IP address</span>
+        <span class="input-icon input-lg">{{ icon('globe') }}
+          <input class="input" name="domain" placeholder="www.lab.local" autocomplete="off" spellcheck="false" maxlength="253" required data-search autofocus>
+        </span>
+        <span class="field-error"></span>
+      </label>
+      <label class="field">
+        <span class="field-label">Type</span>
+        <select class="select select-lg" name="type">
+          {% for t in ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'PTR', 'SOA'] %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+        </select>
+        <span class="field-error"></span>
+      </label>
+      <button class="btn btn-primary btn-lg" type="submit" id="query-submit">{{ icon('zap') }}<span>Resolve</span></button>
+    </form>
+    <div class="examples">
+      <span class="muted-note">Try:</span>
+      <div class="chips" id="examples">
+        <button class="chip" type="button" data-domain="www.lab.local" data-type="A">www.lab.local</button>
+        <button class="chip" type="button" data-domain="portal.lab.local" data-type="A">portal.lab.local</button>
+        <button class="chip" type="button" data-domain="lab.local" data-type="MX">lab.local MX</button>
+        <button class="chip" type="button" data-domain="192.168.56.20" data-type="PTR">192.168.56.20 PTR</button>
+        <button class="chip" type="button" data-domain="google.com" data-type="A">google.com</button>
+        <button class="chip" type="button" data-domain="phishing-bank.net" data-type="A">phishing-bank.net</button>
+        <button class="chip" type="button" data-domain="ad.doubleclick.net" data-type="A">ad.doubleclick.net</button>
+        <button class="chip" type="button" data-domain="xk2j9q7vbn4zt.biz" data-type="A">xk2j9q7vbn4zt.biz</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="query-layout section">
+  <article class="panel reveal" style="--i:1">
+    {{ panel_head('Result', 'activity') }}
+    <div class="panel-body" id="result">
+      <div class="empty-state">
+        {{ icon('radar', 'empty-icon') }}
+        <p>Run a query to see how Sentinel answers it: local zone, policy decision, upstream resolution, DNSSEC and ML risk.</p>
+      </div>
+    </div>
+  </article>
+  <aside class="panel reveal" style="--i:2">
+    {{ panel_head('Recent Tests', 'history') }}
+    <div class="panel-body"><ul class="history-list" id="history"><li class="muted-note">No queries yet in this session.</li></ul></div>
+  </aside>
+</section>
+{% endblock %}

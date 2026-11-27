@@ -1,0 +1,1 @@
+25-Oct-2026 19:36:18.445 rpz: info: client @0x7a52a8022068 127.0.0.1#40917 (phishing-bank.net): rpz QNAME NXDOMAIN rewrite phishing-bank.net/A/IN via phishing-bank.net.rpz.local

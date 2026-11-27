@@ -1,0 +1,4 @@
+25-Oct-2026 15:58:10.897 queries: info: client @0x7ef08aa31000 127.0.0.1#38186 (www.example): view lan: query: www.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:58:10.961 queries: info: client @0x7ef09123b000 127.0.0.1#57413 (bad.example): view lan: query: bad.example IN A +E(0)K (127.0.0.1)
+25-Oct-2026 15:58:10.961 rpz: info: client @0x7ef09123b000 127.0.0.1#57413 (bad.example): view lan: rpz QNAME NXDOMAIN rewrite bad.example/A/IN via bad.example.rpz.local
+25-Oct-2026 15:58:11.041 queries: info: client @0x7ef088432000 ::1#45348 (www.lab.local): view lan: query: www.lab.local IN A +E(0)K (::1)

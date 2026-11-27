@@ -1,0 +1,26 @@
+
+; <<>> DiG 9.18.39-0ubuntu0.24.04.8-Ubuntu <<>> @127.0.0.1 +dnssec isc.org A
+; (1 server found)
+;; global options: +cmd
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 62776
+;; flags: qr rd ra ad; QUERY: 1, ANSWER: 5, AUTHORITY: 0, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags: do; udp: 1232
+; COOKIE: 9829a66b6155a79e010000006ade926ff37766bd41c53467 (good)
+;; QUESTION SECTION:
+;isc.org.			IN	A
+
+;; ANSWER SECTION:
+isc.org.		281	IN	A	151.101.67.42
+isc.org.		281	IN	A	151.101.131.42
+isc.org.		281	IN	A	151.101.195.42
+isc.org.		281	IN	A	151.101.3.42
+isc.org.		281	IN	RRSIG	A 13 2 300 20261103074926 20261020065242 27566 isc.org. vrRDXOdH7kk6mSCpKkAi0F/A3R1r+IoOr6cEOjgBytBld8WH+BTcfMyc YMP4EDV63iMpv5FdpASp3lMpQk8BDw==
+
+;; Query time: 351 msec
+;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)
+;; WHEN: Sun Oct 25 19:36:15 EDT 2026
+;; MSG SIZE  rcvd: 231
+

@@ -1,0 +1,8 @@
+www.lab.local A
+mail.lab.local A
+lab.local MX
+portal.lab.local CNAME
+www.lab.local AAAA
+example.com A
+isc.org A
+phishing-bank.net A

@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, panel_head %}
+
+{% block content %}
+<section class="guide-grid">
+  <article class="card guide-card reveal" style="--i:0">
+    <span class="guide-step">01</span>
+    {{ icon('router', 'guide-icon') }}
+    <h2>Point clients at the server</h2>
+    <p>Set the DNS server of each lab machine (or the DHCP option) to this server's IP, e.g. <code>192.168.56.10</code>.</p>
+  </article>
+  <article class="card guide-card reveal" style="--i:1">
+    <span class="guide-step">02</span>
+    {{ icon('globe', 'guide-icon') }}
+    <h2>Manage your zone</h2>
+    <p>Add A, AAAA, CNAME, MX and TXT records on <a href="/domains">Domains</a>. Every change bumps the SOA serial.</p>
+  </article>
+  <article class="card guide-card reveal" style="--i:2">
+    <span class="guide-step">03</span>
+    {{ icon('shield', 'guide-icon') }}
+    <h2>Tune protection</h2>
+    <p>Enable blocklist categories, add allow/block rules and set the ML threshold on <a href="/policies">Policies</a>.</p>
+  </article>
+  <article class="card guide-card reveal" style="--i:3">
+    <span class="guide-step">04</span>
+    {{ icon('scan-search', 'guide-icon') }}
+    <h2>Verify answers</h2>
+    <p>Use the <a href="/query">Query Tester</a> to see local answers, policy blocks, DNSSEC flags and ML risk.</p>
+  </article>
+</section>
+
+<section class="split section">
+  <article class="panel reveal" style="--i:4">
+    {{ panel_head('Frequently Asked Questions', 'circle-help') }}
+    <div class="panel-body accordion" id="faq">
+      {% set faqs = [
+        ('Why was a website blocked?', 'Open Threats, search for the domain and check the Category and Source columns. Threat Intel means a public blocklist, Policy Rule means an administrator rule and ML Detector means the name looked machine-generated. Use Unblock to add an allow rule.'),
+        ('What does DEMO DATA mean?', 'BIND is not attached (for example when running on Windows), so Sentinel simulates realistic lab traffic. With SENTINEL_MODE=bind on the DNS server, Sentinel manages a real BIND 9: every change is checked with named-checkzone / named-checkconf, written to BIND\'s files and applied with rndc, and the dashboard shows what BIND actually answered.'),
+        ('How does the ML detector work?', 'The heuristic-v0 model scores names using entropy, label length, digit ratio, vowel ratio, consonant runs, suspicious keywords and high-risk TLDs. Domains above the threshold are blocked when auto-block is on.'),
+        ('What is DNSSEC and why re-sign?', 'DNSSEC adds signatures (RRSIG) to your records so resolvers can prove answers were not forged. Signatures expire, so the zone must be re-signed regularly; BIND does this automatically with dnssec-policy.'),
+        ('Why can only some networks use the server?', 'An open resolver can be abused for amplification attacks. The ACL limits recursion to your lab networks and Response Rate Limiting caps answers per client. Both are set on the Settings page; Sentinel writes them into BIND\'s configuration and applies them with rndc reconfig.'),
+        ('Is query logging private?', 'Logs are only visible to signed-in users, are deleted after the retention period and client IPs can be anonymized in Settings.'),
+      ] %}
+      {% for question, answer in faqs %}
+      <div class="accordion-item{% if loop.first %} is-open{% endif %}">
+        <button class="accordion-trigger" type="button" aria-expanded="{{ 'true' if loop.first else 'false' }}">
+          <span>{{ question }}</span>{{ icon('chevron-down', 'icon-sm') }}
+        </button>
+        <div class="accordion-panel"><div class="accordion-inner"><p class="accordion-content">{{ answer }}</p></div></div>
+      </div>
+      {% endfor %}
+    </div>
+  </article>
+
+  <article class="panel reveal" style="--i:5">
+    {{ panel_head('Keyboard Shortcuts', 'keyboard') }}
+    <div class="panel-body">
+      <ul class="shortcut-list">
+        <li><kbd>[</kbd><span>Collapse / expand sidebar</span></li>
+        <li><kbd>/</kbd><span>Focus the search box on this page</span></li>
+        <li><kbd>Esc</kbd><span>Close dialogs</span></li>
+      </ul>
+      <div class="field-label section-sm">Record types</div>
+      <ul class="shortcut-list">
+        <li><span class="rtype rtype-A">A</span><span>Name → IPv4 address</span></li>
+        <li><span class="rtype rtype-AAAA">AAAA</span><span>Name → IPv6 address</span></li>
+        <li><span class="rtype rtype-CNAME">CNAME</span><span>Alias to another name</span></li>
+        <li><span class="rtype rtype-MX">MX</span><span>Mail server for the domain</span></li>
+        <li><span class="rtype rtype-TXT">TXT</span><span>Text, e.g. SPF / DMARC</span></li>
+        <li><span class="rtype rtype-PTR">PTR</span><span>IP address → name (reverse)</span></li>
+      </ul>
+    </div>
+  </article>
+</section>
+
+<section class="panel section reveal" style="--i:6">
+  {{ panel_head('Terminal Tool (dnsctl)', 'terminal') }}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Command</th><th>Does the same as</th></tr></thead>
+      <tbody>
+        <tr><td><code>dnsctl status</code></td><td>Dashboard → System Status</td></tr>
+        <tr><td><code>dnsctl record add A www 192.168.56.20</code></td><td>Domains → Add Record</td></tr>
+        <tr><td><code>dnsctl block add bad.example.com</code></td><td>Policies → Custom Rules</td></tr>
+        <tr><td><code>dnsctl test www.lab.local --type A</code></td><td>Query Tester</td></tr>
+        <tr><td><code>dnsctl stats</code></td><td>Dashboard stat cards (<code>--range 24h|7d</code> for totals)</td></tr>
+        <tr><td><code>dnsctl logs --blocked --follow</code></td><td>Threats → live log</td></tr>
+        <tr><td><code>dnsctl dnssec sign</code></td><td>Settings → Re-sign Zone</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

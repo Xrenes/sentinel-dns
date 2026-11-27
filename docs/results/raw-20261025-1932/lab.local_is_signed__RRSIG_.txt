@@ -1,0 +1,25 @@
+
+; <<>> DiG 9.18.39-0ubuntu0.24.04.8-Ubuntu <<>> @127.0.0.1 +dnssec lab.local SOA
+; (1 server found)
+;; global options: +cmd
+;; Got answer:
+;; WARNING: .local is reserved for Multicast DNS
+;; You are currently testing what happens when an mDNS query is leaked to DNS
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 58430
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags: do; udp: 1232
+; COOKIE: 67374fbe55dd607b010000006ade926c332d8303e6ec0bc5 (good)
+;; QUESTION SECTION:
+;lab.local.			IN	SOA
+
+;; ANSWER SECTION:
+lab.local.		3600	IN	SOA	ns1.lab.local. hostmaster.lab.local. 2026102505 3600 900 1209600 300
+lab.local.		3600	IN	RRSIG	SOA 13 2 3600 20261108233245 20261025223245 57877 lab.local. tdpP7QMHAakdfG4OeTLX3LOHYsJ+K5eKExXPmm0hBz3bW3PdobvUleeC qPcSF37PFEm4/L/T61eqGe/WuSt0SQ==
+
+;; Query time: 0 msec
+;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)
+;; WHEN: Sun Oct 25 19:36:12 EDT 2026
+;; MSG SIZE  rcvd: 222
+

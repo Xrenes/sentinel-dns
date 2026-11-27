@@ -1,0 +1,24 @@
+
+; <<>> DiG 9.18.39-0ubuntu0.24.04.8-Ubuntu <<>> @127.0.0.1 portal.lab.local CNAME
+; (1 server found)
+;; global options: +cmd
+;; Got answer:
+;; WARNING: .local is reserved for Multicast DNS
+;; You are currently testing what happens when an mDNS query is leaked to DNS
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 325
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+; COOKIE: d93cc657afa8ca41010000006ade91a123b33ec78e16ca91 (good)
+;; QUESTION SECTION:
+;portal.lab.local.		IN	CNAME
+
+;; ANSWER SECTION:
+portal.lab.local.	3600	IN	CNAME	www.lab.local.
+
+;; Query time: 1 msec
+;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)
+;; WHEN: Sun Oct 25 19:32:49 EDT 2026
+;; MSG SIZE  rcvd: 91
+

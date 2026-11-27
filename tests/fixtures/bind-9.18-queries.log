@@ -1,0 +1,11 @@
+25-Oct-2026 15:03:07.120 queries: info: client @0x7f2c 192.168.56.101#41234 (bad.example): query: bad.example IN A +E(0)K (192.168.56.10)
+25-Oct-2026 15:03:07.121 rpz: info: client @0x7f2c 192.168.56.101#41234 (bad.example): rpz QNAME NXDOMAIN rewrite bad.example/A/IN via bad.example.rpz.local
+25-Oct-2026 15:03:08.004 queries: info: client @0x7f9c3c01a168 192.168.56.102#53001/key lab-key (www.lab.local): query: www.lab.local IN A -E(0)S (192.168.56.10)
+25-Oct-2026 15:03:08.250 queries: info: client @0x7f9c3c01a168 fd00:56::101#5353 (Mail.Example.COM): query: Mail.Example.COM IN MX +E(0)DC (fd00:56::10) [ECS 192.168.56.0/24/0]
+25-Oct-2026 15:03:09.310 rpz-passthru: info: client @0x7f2c 192.168.56.101#41240 (ok.bad.example): rpz QNAME PASSTHRU rewrite ok.bad.example/A/IN via ok.bad.example.rpz.local
+25-Oct-2026 15:03:09.500 rpz: info: rpz: rpz.local: reload done
+25-Oct-2026 15:03:09.600 general: info: zone lab.local/IN: loaded serial 2026102501
+25-Oct-2026 15:03:09.700 query-errors: info: client @0x7f2c 192.168.56.101#41234 (slow.example): query failed (SERVFAIL) for slow.example/IN/A at query.c:7375
+25-Oct-2026 15:03:09.800 security: info: client @0x7f2c 203.0.113.9#40000 (example.com): query (cache) 'example.com/A/IN' denied
+25-Oct-2026 15:03:10.000 queries: info: client @0x7f2c 999.1.1.1#53 (x.example): query: x.example IN A +E(0)K (192.168.56.10)
+this line was not written by BIND

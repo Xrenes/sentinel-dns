@@ -1,0 +1,20 @@
+{% from "macros.html" import icon, stylesheets %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>{{ code }} · {{ app_name }} DNS</title>
+  <link rel="icon" type="image/svg+xml" href="{{ asset('img/logo.svg') }}">
+  {{ stylesheets() }}
+</head>
+<body class="login-page">
+  <div class="login-grid" aria-hidden="true"></div>
+  <main class="login-card error-card">
+    <div class="error-code">{{ code }}</div>
+    <p class="error-message">{{ message | upper }}</p>
+    <a class="btn btn-primary" href="{{ url_for('views.dashboard') }}">{{ icon('chart-column') }}<span>Back to dashboard</span></a>
+  </main>
+</body>
+</html>
