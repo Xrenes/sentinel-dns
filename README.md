@@ -19,12 +19,26 @@ file layout: [`docs/BIND_INTEGRATION.md`](docs/BIND_INTEGRATION.md) · design: [
 | All Mackrajul | 241-15-691 | | DNSSEC and server hardening |
 | MD. KAIKOBAD | 232-15-654 | | DNS firewall and threat feeds |
 
+## Progress (timeline from the project proposal, 5 Nov – 23 Dec 2026)
+
+We are in **week 4 of 7** (26 Nov – 2 Dec: firewall and management).
+
+| Week | Dates | Planned milestone | Status |
+|------|-------|-------------------|--------|
+| W1 | 5–11 Nov | Planning, proposal slides, VM and network | Done |
+| W2 | 12–18 Nov | Proposal presentation (12 Nov); BIND, zones, all record types | Done |
+| W3 | 19–25 Nov | DNSSEC signing, threat-feed download | Done |
+| W4 | 26 Nov–2 Dec | Firewall rules, categories, dashboard policies, `dnsctl` | Done, plus per-device blocking |
+| W5 | 3–9 Dec | Hardening, users and roles, integration on the VM (feature freeze) | Code done; VM to be rebuilt |
+| W6 | 10–16 Dec | Full test plan and measurements | Tests pass (468, 97% coverage); fresh VM measurements pending |
+| W7 | 17–23 Dec | Final report, demo and submission | Report drafted |
+
 ## Features
 
 | Page | What it does |
 |------|--------------|
 | **Dashboard** | Live stat cards (queries, threats blocked, allow rate, latency, cache hit), recent threats with severity, top blocked categories, system status, 24 h traffic chart |
-| **Policies** | Turn blocklist categories on/off, download the real threat feeds (StevenBlack, Phishing Army, URLhaus, EasyPrivacy, NoCoin; refreshed every 6 h on the server), custom allow/block rules, ML threshold + auto-block |
+| **Policies** | Block a site for every device or for **one device only** (by IP or subnet); turn blocklist categories on/off, download the real threat feeds (StevenBlack, Phishing Army, URLhaus, EasyPrivacy, NoCoin; refreshed every 6 h on the server), custom allow/block rules, ML threshold + auto-block |
 | **Analytics** | 24 h / 7 d traffic, record types, blocks by category, detection sources, latency & cache, top domains/clients |
 | **Threats** | Searchable, filterable, paginated log of blocked queries with live refresh and one-click *Unblock* |
 | **Domains** | Manage `lab.local` and its reverse zone: add/edit/delete A, AAAA, CNAME, MX, TXT, NS, PTR; view the generated BIND zone file |
@@ -106,7 +120,7 @@ The remaining bind-mode settings (rndc, checkers, server/port, RPZ zone name) ar
 Admin CLI: `python manage.py create-user alice --role viewer` · `python manage.py reset-password admin`
 
 DNS CLI (bind mode; installed as `dnsctl` on the VM): `dnsctl status` · `dnsctl record add A printer 192.168.56.40` ·
-`dnsctl block add bad.example --category malware` · `dnsctl test www.lab.local` · `dnsctl logs --follow` · `dnsctl --help`
+`dnsctl block add bad.example --category malware` · `dnsctl block add youtube.com --device 192.168.56.50` · `dnsctl test www.lab.local` · `dnsctl logs --follow` · `dnsctl --help`
 
 ## Tests
 
@@ -121,7 +135,7 @@ sudo .venv/bin/python -m pytest -m bind tests/integration   # Linux + BIND 9: li
 ```
 dnscore/            shared core used by the dashboard and dnsctl
   validators.py     input validation (domains, IPs, records)   zonefile.py   BIND zone-file renderer
-  policy.py         allow → block → feed → ML decision engine  ml.py         heuristic-v0 risk model
+  policy.py         device → allow → block → feed → ML engine  ml.py         heuristic-v0 risk model
   bind/             BIND 9: render config + RPZ, check/swap/rndc, DNSSEC state, query-log ingestion, stats
   repositories/     SQLite data access (incl. sessions)        services/     changes, resolver, status, bootstrap
   demo/             realistic traffic simulator                schema.sql    database schema

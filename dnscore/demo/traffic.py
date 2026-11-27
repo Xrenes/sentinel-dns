@@ -123,7 +123,7 @@ class EventFactory:
         self._snapshot = snapshot
         self._anonymize = anonymize
         self._custom = tuple(custom_domains)
-        self._decisions: dict[str, Decision] = {}
+        self._decisions: dict[tuple[str, str], Decision] = {}
         forward = next((z for z in snapshot.local_zones if not z.endswith(".arpa")), "lab.local")
         self._reverse_zone = next((z for z in snapshot.local_zones if z.endswith(".arpa")), "")
         self._popular = _Pool.of(pools.POPULAR)
@@ -134,8 +134,8 @@ class EventFactory:
 
     def make(self, ts: int) -> QueryEvent:
         domain, qtype = self._pick()
-        decision = self._decide(domain)
         client = self._clients.pick(self._rng)
+        decision = self._decide(domain, client)
         if self._anonymize:
             client = anonymize_ip(client)
         rng = self._rng
@@ -172,14 +172,15 @@ class EventFactory:
             return f"{self._rng.choice(pools.SUBDOMAIN_PREFIXES)}.{base}"
         return base
 
-    def _decide(self, domain: str) -> Decision:
-        known = self._decisions.get(domain)
+    def _decide(self, domain: str, client: str) -> Decision:
+        key = (domain, client) if self._snapshot.device_rules else (domain, "")
+        known = self._decisions.get(key)
         if known is not None:
             return known
         if len(self._decisions) >= MEMO_LIMIT:
             self._decisions.clear()
-        decision = evaluate(self._snapshot, domain)
-        self._decisions[domain] = decision
+        decision = evaluate(self._snapshot, domain, client=client)
+        self._decisions[key] = decision
         return decision
 
 

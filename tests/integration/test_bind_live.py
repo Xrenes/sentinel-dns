@@ -188,3 +188,32 @@ def test_settings_change_is_applied_with_reconfig(live):
 def test_statistics_channel_answers(live):
     with urllib.request.urlopen(live.layout.stats_url + "/server", timeout=3) as response:
         assert response.status == 200
+
+
+def ask_from(source: str, name: str, rdtype: str) -> dns.message.Message:
+    return dns.query.udp(dns.message.make_query(name, rdtype), "127.0.0.1", port=DNS_PORT, timeout=2, source=source)
+
+
+def test_device_rules_block_one_device_only(live):
+    changes.update_settings(context(live), {"forwarders": ["9.9.9.9"], "acl": ["127.0.0.0/8"], "retention_days": 7,
+                                            "rrl_rps": 30, "anonymize_clients": False})
+    rule = changes.create_device_rule(context(live), {"client": "127.0.0.2", "domain": "device-test.example"})
+    assert 'view "lab"' in (live.layout.conf_dir / "zones.conf").read_text(encoding="utf-8")
+    rewrite = "127.0.0.2#"
+
+    def blocked_for_device() -> bool:
+        if ask_from("127.0.0.2", "www.device-test.example", "A").rcode() != dns.rcode.NXDOMAIN:
+            return False
+        return any(rewrite in line and "rpz QNAME NXDOMAIN rewrite www.device-test.example" in line
+                   for line in log_lines(live))
+
+    assert eventually(blocked_for_device, 20), "the device's own policy zone was not applied"
+    ask_from("127.0.0.1", "www.device-test.example", "A")
+    assert not any("127.0.0.1#" in line and "rewrite www.device-test.example" in line for line in log_lines(live))
+    # the device still sees the lab zones (shared with in-view) and the shared rules
+    assert answers(ask_from("127.0.0.2", "www.lab.local", "A"), "A") == ["192.168.56.20"]
+    assert len(live.sync.check_all(live.cfg)) == 6  # plus the device zone
+
+    changes.delete_device_rule(context(live), rule["id"])
+    assert "view " not in (live.layout.conf_dir / "zones.conf").read_text(encoding="utf-8")
+    assert eventually(lambda: answers(ask("www.lab.local", "A"), "A") == ["192.168.56.20"])

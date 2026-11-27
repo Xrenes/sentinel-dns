@@ -43,6 +43,8 @@ class Publisher(Protocol):
 
     def publish_config(self, conn: sqlite3.Connection, cfg: Config) -> bool: ...
 
+    def publish_devices(self, conn: sqlite3.Connection, cfg: Config, *, now: int) -> int: ...
+
     def sign(self, zone: str) -> None: ...
 
 
@@ -154,6 +156,37 @@ def delete_rule(ctx: ChangeContext, rule_id: int) -> dict:
     rule = policies.delete_rule(ctx.conn, rule_id)
     _audit(ctx, "rule.delete", f"{rule['action']} {rule['domain']}")
     _publish_rpz(ctx)
+    return {"deleted": rule_id}
+
+
+def _device(value: object) -> str:
+    """A device's address or subnet as a normalised CIDR; a rule for "everyone" belongs in the normal rules."""
+    if not str(value or "").strip():
+        raise ValidationError("Enter the device's IP address (e.g. 192.168.56.50)", "client")
+    client = validate_cidr(value, "client")
+    if client.endswith("/0"):
+        raise ValidationError("A device rule needs one device or subnet, not every address", "client")
+    return client
+
+
+def create_device_rule(ctx: ChangeContext, payload: Mapping) -> dict:
+    client = _device(payload.get("client"))
+    domain = normalize_domain(payload.get("domain"))
+    category = validate_choice(payload.get("category") or "other", CATEGORY_BY_KEY, "category", "Category")
+    note = " ".join(str(payload.get("note") or "").split())[:MAX_NOTE]
+    rule = policies.create_device_rule(ctx.conn, client=client, domain=domain, category=category, note=note,
+                                       username=ctx.actor, now=ctx.now)
+    _audit(ctx, "device_rule.create", f"block {domain} for {client}")
+    if ctx.bind is not None:
+        ctx.bind.publish_devices(ctx.conn, ctx.cfg, now=ctx.now)
+    return rule
+
+
+def delete_device_rule(ctx: ChangeContext, rule_id: int) -> dict:
+    rule = policies.delete_device_rule(ctx.conn, rule_id)
+    _audit(ctx, "device_rule.delete", f"block {rule['domain']} for {rule['client']}")
+    if ctx.bind is not None:
+        ctx.bind.publish_devices(ctx.conn, ctx.cfg, now=ctx.now)
     return {"deleted": rule_id}
 
 

@@ -32,7 +32,7 @@ from dnscore.repositories import policies, querylog, records, settings, stats
 from dnscore.services import bootstrap, changes, resolver
 from dnscore.services.status import system_status
 from dnscore.timeutil import get_zone, now_ts, range_start, to_local
-from dnscore.validators import normalize_domain
+from dnscore.validators import normalize_domain, validate_cidr
 
 FOLLOW_SECONDS = 1.0
 STATUS_WORDS = {"resolved": "RESOLVED", "blocked": "BLOCKED", "nxdomain": "NXDOMAIN", "nodata": "NO DATA",
@@ -213,9 +213,15 @@ def _add_rule(session: Session, domain: str, action: str, category: str, note: s
 @click.option("--category", default="other", show_default=True)
 @click.option("--note", default="")
 @click.option("--replace", is_flag=True, help="Replace an existing rule for the same name.")
+@click.option("--device", default="", help="Block only for this device's IP address (or subnet).")
 @click.pass_obj
 @_guard
-def block_add(session: Session, domain: str, category: str, note: str, replace: bool) -> None:
+def block_add(session: Session, domain: str, category: str, note: str, replace: bool, device: str) -> None:
+    if device:
+        payload = {"client": device, "domain": domain, "category": category, "note": note}
+        rule = changes.create_device_rule(session.context(), payload)
+        click.echo(f"Block rule for {rule['domain']} ({rule['category']}) saved for device {rule['client']}")
+        return
     _add_rule(session, domain, "block", category, note, replace)
 
 
@@ -231,10 +237,20 @@ def block_allow(session: Session, domain: str, note: str, replace: bool) -> None
 
 @block.command("del")
 @click.argument("domain")
+@click.option("--device", default="", help="Remove the rule for this device only.")
 @click.pass_obj
 @_guard
-def block_del(session: Session, domain: str) -> None:
+def block_del(session: Session, domain: str, device: str) -> None:
     name = normalize_domain(domain)
+    if device:
+        client = validate_cidr(device, "device")
+        found = next((r for r in policies.list_device_rules(session.conn)
+                      if r["domain"] == name and r["client"] == client), None)
+        if found is None:
+            raise NotFoundError(f"There is no rule for {name} on device {client}")
+        changes.delete_device_rule(session.context(), found["id"])
+        click.echo(f"Removed the block rule for {name} on device {client}")
+        return
     rule = next((r for r in policies.list_rules(session.conn) if r["domain"] == name), None)
     if rule is None:
         raise NotFoundError(f"There is no rule for {name}")
@@ -246,10 +262,11 @@ def block_del(session: Session, domain: str) -> None:
 @click.pass_obj
 @_guard
 def block_list(session: Session) -> None:
-    rules = policies.list_rules(session.conn)
-    click.echo(_table(("DOMAIN", "ACTION", "CATEGORY", "BY", "CREATED", "NOTE"),
-                      [(r["domain"], r["action"], r["category"], r["created_by"], _when(session, r["created_at"]),
-                        r["note"]) for r in rules]))
+    rules = [{**r, "client": "all"} for r in policies.list_rules(session.conn)]
+    rules += [{**r, "action": "block"} for r in policies.list_device_rules(session.conn)]
+    click.echo(_table(("DOMAIN", "ACTION", "DEVICE", "CATEGORY", "BY", "CREATED", "NOTE"),
+                      [(r["domain"], r["action"], r["client"], r["category"], r["created_by"],
+                        _when(session, r["created_at"]), r["note"]) for r in rules]))
 
 
 @cli.group()

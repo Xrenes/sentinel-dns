@@ -19,7 +19,7 @@ from .common import change_context, json_body, ok
 def overview():
     conn = get_db()
     return ok({"categories": policies.list_categories(conn), "rules": policies.list_rules(conn),
-               "ml": changes.ml_view(conn)})
+               "device_rules": policies.list_device_rules(conn), "ml": changes.ml_view(conn)})
 
 
 @bp.patch("/policies/categories/<key>")
@@ -45,6 +45,18 @@ def create_rule():
 @admin_required
 def delete_rule(rule_id: int):
     return ok(changes.delete_rule(change_context(), rule_id))
+
+
+@bp.post("/policies/device-rules")
+@admin_required
+def create_device_rule():
+    return ok(changes.create_device_rule(change_context(), json_body()), status=201)
+
+
+@bp.delete("/policies/device-rules/<id:rule_id>")
+@admin_required
+def delete_device_rule(rule_id: int):
+    return ok(changes.delete_device_rule(change_context(), rule_id))
 
 
 @bp.put("/policies/ml")

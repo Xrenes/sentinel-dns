@@ -185,13 +185,17 @@ write_settings() {
 configure_bind() {
     say "BIND includes Sentinel's configuration"
     local name
-    for name in options local; do
+    for name in options local default-zones; do
         if [ -f "/etc/bind/named.conf.$name" ] && [ ! -f "/etc/bind/named.conf.$name.orig" ]; then
             run cp -p "/etc/bind/named.conf.$name" "/etc/bind/named.conf.$name.orig"
         fi
     done
     printf 'include "%s/options.conf";\n' "$CONF_DIR" | put_file /etc/bind/named.conf.options 644 root bind
     printf 'include "%s/zones.conf";\n' "$CONF_DIR" | put_file /etc/bind/named.conf.local 644 root bind
+    # Per-device rules put every zone into views, and BIND then refuses zones outside a view. Ubuntu's
+    # localhost/127/0/255 zones are not needed: BIND answers those reverse names with its built-in empty zones.
+    printf '// Disabled by Sentinel DNS (per-device rules use views); the original is named.conf.default-zones.orig\n' \
+        | put_file /etc/bind/named.conf.default-zones 644 root bind
 }
 
 apparmor_override() {
@@ -214,7 +218,7 @@ apparmor_override() {
 
 restore_bind_config() {
     local name
-    for name in options local; do
+    for name in options local default-zones; do
         if [ -f "/etc/bind/named.conf.$name.orig" ]; then
             cp -p "/etc/bind/named.conf.$name.orig" "/etc/bind/named.conf.$name"
         fi

@@ -13,6 +13,8 @@ from ..policy import PolicySnapshot
 from . import settings
 
 _RULE_COLUMNS = "id, domain, action, category, note, created_by, created_at"
+_DEVICE_RULE_COLUMNS = "id, client, domain, category, note, created_by, created_at"
+MAX_DEVICES = 8  # each device gets its own BIND view, which loads its own copy of the feeds zone
 SYNC_AGE_SECONDS = 2 * 3600
 MAX_CACHED_SNAPSHOTS = 8
 # Cheap fingerprint of everything a PolicySnapshot is built from (no full read of the blocklist).
@@ -20,6 +22,7 @@ _SIGNATURE = (
     "SELECT (SELECT group_concat(part, ',') FROM (SELECT category || ':' || COUNT(*) || ':' || SUM(length(domain)) "
     "|| ':' || MAX(domain) AS part FROM blocklist GROUP BY category ORDER BY category)), "
     "(SELECT COUNT(*) || ':' || IFNULL(MAX(id), 0) FROM custom_rules), "
+    "(SELECT COUNT(*) || ':' || IFNULL(MAX(id), 0) FROM device_rules), "
     "(SELECT group_concat(key || ':' || enabled, ',') FROM (SELECT key, enabled FROM categories ORDER BY key)), "
     "(SELECT group_concat(name, ',') FROM (SELECT name FROM zones ORDER BY name)), "
     "(SELECT value FROM settings WHERE key = 'ml_threshold')"
@@ -155,6 +158,49 @@ def delete_rule(conn: sqlite3.Connection, rule_id: int) -> dict:
     return rule
 
 
+def list_device_rules(conn: sqlite3.Connection) -> list[dict]:
+    return rows_to_dicts(conn.execute(f"SELECT {_DEVICE_RULE_COLUMNS} FROM device_rules ORDER BY client, domain"))
+
+
+def devices(conn: sqlite3.Connection) -> list[str]:
+    """Clients (CIDR) that have at least one device rule, in a stable order."""
+    return [row[0] for row in conn.execute("SELECT DISTINCT client FROM device_rules ORDER BY client")]
+
+
+def get_device_rule(conn: sqlite3.Connection, rule_id: int) -> dict | None:
+    row = conn.execute(f"SELECT {_DEVICE_RULE_COLUMNS} FROM device_rules WHERE id = ?", (rule_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def create_device_rule(conn: sqlite3.Connection, *, client: str, domain: str, category: str, note: str,
+                       username: str, now: int) -> dict:
+    known = devices(conn)
+    if client not in known and len(known) >= MAX_DEVICES:
+        raise ValidationError(f"At most {MAX_DEVICES} devices can have their own rules", "client")
+    try:
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO device_rules (client, domain, category, note, created_by, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (client, domain, category, note, username, now),
+            )
+    except sqlite3.IntegrityError:
+        raise ValidationError(f"'{domain}' is already blocked for {client}", "domain") from None
+    rule = get_device_rule(conn, cursor.lastrowid)
+    if rule is None:
+        raise NotFoundError("Rule was not saved")
+    return rule
+
+
+def delete_device_rule(conn: sqlite3.Connection, rule_id: int) -> dict:
+    rule = get_device_rule(conn, rule_id)
+    if rule is None:
+        raise NotFoundError(f"Device rule {rule_id} does not exist")
+    with conn:
+        conn.execute("DELETE FROM device_rules WHERE id = ?", (rule_id,))
+    return rule
+
+
 def _database_key(conn: sqlite3.Connection) -> str:
     return conn.execute("PRAGMA database_list").fetchone()[2] or f"memory:{id(conn)}"
 
@@ -179,7 +225,11 @@ def load_snapshot(conn: sqlite3.Connection) -> PolicySnapshot:
 def _read_snapshot(conn: sqlite3.Connection) -> PolicySnapshot:
     rules = conn.execute("SELECT domain, action, category FROM custom_rules").fetchall()
     enabled = frozenset(row["key"] for row in conn.execute("SELECT key FROM categories WHERE enabled = 1"))
+    per_device: dict[str, dict[str, str]] = {}
+    for row in conn.execute("SELECT client, domain, category FROM device_rules"):
+        per_device.setdefault(row["client"], {})[row["domain"]] = row["category"]
     return PolicySnapshot(
+        device_rules=per_device,
         enabled=enabled,
         blocklist={row["domain"]: row["category"] for row in conn.execute("SELECT domain, category FROM blocklist")},
         block_rules={row["domain"]: row["category"] for row in rules if row["action"] == "block"},

@@ -147,10 +147,10 @@ def parse_line(line: str) -> QueryLine | RpzRewrite | None:
     return _rewrite(match["message"], ts, client, match["asked"])
 
 
-def _labels(snapshot: PolicySnapshot, name: str) -> tuple[str, str, str, float | None]:
-    """category, source, severity and confidence of a name BIND blocked, from Sentinel's policy."""
+def _labels(snapshot: PolicySnapshot, name: str, client: str | None = None) -> tuple[str, str, str, float | None]:
+    """category, source, severity and confidence of a name BIND blocked (for this client), from Sentinel's policy."""
     ml = score_domain(name)
-    decision = evaluate(snapshot, name, ml)
+    decision = evaluate(snapshot, name, ml, client)
     if decision.category == "ml":  # listed by the ML detector (auto-block) or flagged now
         return "ml", "ml", ml_severity(ml.score), ml.score
     if decision.blocked:
@@ -159,7 +159,7 @@ def _labels(snapshot: PolicySnapshot, name: str) -> tuple[str, str, str, float |
 
 
 def _store_block(conn: sqlite3.Connection, event: RpzRewrite, client: str, snapshot: PolicySnapshot) -> None:
-    category, source, severity, confidence = _labels(snapshot, event.matched)
+    category, source, severity, confidence = _labels(snapshot, event.matched, event.client_ip)
     labels = (event.rcode, category, source, severity, confidence)
     if querylog.block_logged_query(conn, client_ip=client, domain=event.domain, qtype=event.qtype,
                                    since=event.ts - MATCH_WINDOW, until=event.ts + 1, labels=labels):

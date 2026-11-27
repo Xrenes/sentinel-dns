@@ -90,6 +90,18 @@ CREATE TABLE IF NOT EXISTS custom_rules (
     created_at INTEGER NOT NULL
 );
 
+-- Block rules for one device or subnet only (client is a normalised CIDR, e.g. 192.168.56.50/32).
+CREATE TABLE IF NOT EXISTS device_rules (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    client     TEXT    NOT NULL,
+    domain     TEXT    NOT NULL,
+    category   TEXT    NOT NULL DEFAULT 'other',
+    note       TEXT    NOT NULL DEFAULT '',
+    created_by TEXT    NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (client, domain)
+);
+
 -- One row per DNS query (from BIND logs in production, simulated in demo mode).
 CREATE TABLE IF NOT EXISTS query_log (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

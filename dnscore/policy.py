@@ -1,11 +1,13 @@
 """Pure policy evaluation: decides whether a query is allowed or blocked, and why.
 
-Precedence: local zones > allow rules > block rules > threat feeds > ML detector.
+Precedence: local zones > device rules > allow rules > block rules > threat feeds > ML detector.
+A device rule blocks a name for one client (or subnet) only, even if an allow rule lets everyone else reach it.
 """
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .catalog import get_category, ml_severity
 from .ml import MlResult, score_domain
@@ -35,6 +37,7 @@ class PolicySnapshot:
     local_zones: tuple[str, ...]
     ml_threshold: float = 0.85
     ml_auto_block: bool = True
+    device_rules: Mapping[str, Mapping[str, str]] = field(default_factory=dict)  # client CIDR -> {domain: category}
 
 
 def candidate_names(domain: str) -> tuple[str, ...]:
@@ -52,11 +55,34 @@ def _first_match(names: tuple[str, ...], table: Collection[str]) -> str | None:
     return next((name for name in names if name in table), None)
 
 
-def evaluate(snapshot: PolicySnapshot, domain: str, ml: MlResult | None = None) -> Decision:
+def _device_rule(snapshot: PolicySnapshot, names: tuple[str, ...], client: str | None) -> tuple[str, str] | None:
+    """(matched name, category) of the first device rule covering this client and name."""
+    if not client or not snapshot.device_rules:
+        return None
+    try:
+        address = ipaddress.ip_address(client)
+    except ValueError:  # e.g. an anonymised address
+        return None
+    for network, rules in snapshot.device_rules.items():
+        if address in ipaddress.ip_network(network):
+            matched = _first_match(names, rules)
+            if matched:
+                return matched, rules[matched]
+    return None
+
+
+def evaluate(snapshot: PolicySnapshot, domain: str, ml: MlResult | None = None,
+             client: str | None = None) -> Decision:
     if is_local(domain, snapshot.local_zones):
         return Decision("allowed", matched="local-zone")
     names = candidate_names(domain)
     result = ml or score_domain(domain)
+
+    device = _device_rule(snapshot, names, client)
+    if device:
+        matched, category = device
+        return Decision("blocked", category, "policy", get_category(category).severity,
+                        matched=matched, ml_score=result.score)
 
     allowed = _first_match(names, snapshot.allow_rules)
     if allowed:

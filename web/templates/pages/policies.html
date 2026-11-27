@@ -62,13 +62,18 @@
           <input class="input" name="note" placeholder="Why this rule exists" maxlength="200" autocomplete="off">
           <span class="field-error"></span>
         </label>
+        <label class="field">
+          <span class="field-label">Device (optional)</span>
+          <input class="input" name="client" placeholder="All devices, or e.g. 192.168.56.50" maxlength="49" autocomplete="off" title="Leave empty to apply the rule to every device. A device IP (or subnet) blocks the name for that device only.">
+          <span class="field-error"></span>
+        </label>
         <button class="btn btn-primary rule-submit" type="submit">{{ icon('plus') }}<span>Add Rule</span></button>
       </form>
     </div>
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Domain</th><th>Action</th><th>Category</th><th>Note</th><th>Added</th><th class="actions"></th></tr></thead>
-        <tbody id="rules-body"><tr><td colspan="6" class="empty">Loading rules…</td></tr></tbody>
+        <thead><tr><th>Domain</th><th>Action</th><th>Device</th><th>Category</th><th>Note</th><th>Added</th><th class="actions"></th></tr></thead>
+        <tbody id="rules-body"><tr><td colspan="7" class="empty">Loading rules…</td></tr></tbody>
       </table>
     </div>
   </article>
@@ -99,10 +104,11 @@
       <div class="order-list">
         <div class="field-label">Decision order</div>
         <ol>
-          <li><span class="badge badge-green">1</span>Allow rules always win</li>
-          <li><span class="badge sev-critical">2</span>Custom block rules</li>
-          <li><span class="badge sev-high">3</span>Threat-intel feeds (enabled categories)</li>
-          <li><span class="badge sev-medium">4</span>ML detector above threshold</li>
+          <li><span class="badge sev-critical">1</span>Device rules (that device only)</li>
+          <li><span class="badge badge-green">2</span>Allow rules win over everything below</li>
+          <li><span class="badge sev-critical">3</span>Custom block rules</li>
+          <li><span class="badge sev-high">4</span>Threat-intel feeds (enabled categories)</li>
+          <li><span class="badge sev-medium">5</span>ML detector above threshold</li>
         </ol>
       </div>
     </div>

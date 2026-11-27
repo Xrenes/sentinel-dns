@@ -5,6 +5,7 @@ pattern) so nothing can ever break out of a statement in named.conf or the respo
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import re
 import sqlite3
@@ -122,11 +123,39 @@ def _zone_statement(name: str, path: str, extra: Iterable[str]) -> str:
     return f'zone "{name}" {{\n{body}\n}};\n'
 
 
-def render_zones(cfg: Config) -> str:
-    """zones.conf: the DNSSEC policy (separate KSK and ZSK), the two lab zones and the two response-policy zones."""
+MAIN_VIEW = "lab"
+
+
+def _device_tag(client: str) -> str:
+    return "dev-" + hashlib.sha256(client.encode("ascii")).hexdigest()[:10]
+
+
+def device_view(client: str) -> str:
+    """Name of the BIND view that serves one device (or subnet) with its own rules."""
+    return _device_tag(str(ipaddress.ip_network(client, strict=False)))
+
+
+def device_zone(layout: BindLayout, client: str) -> str:
+    """Name of the response-policy zone holding one device's block rules."""
+    return f"{device_view(client)}.{normalize_domain(layout.rpz_zone)}"
+
+
+def _view(name: str, match: Iterable[str], body: Iterable[str]) -> str:
+    inner = "\n".join("    " + line for statement in body for line in statement.rstrip("\n").split("\n"))
+    return f'view "{name}" {{\n    match-clients {{ {" ".join(f"{m};" for m in match)} }};\n{inner}\n}};\n'
+
+
+def render_zones(cfg: Config, devices: Iterable[str] = ()) -> str:
+    """zones.conf: the DNSSEC policy (separate KSK and ZSK), the two lab zones and the two response-policy zones.
+
+    With device rules, every zone lives in views: the "lab" view serves everyone else, and each device gets a
+    view whose response policy checks its own zone first. The lab zones are shared with in-view; BIND does not
+    allow that for response-policy zones, so each view loads the (read-only) policy files itself.
+    """
     layout = cfg.bind
     forward, reverse, rpz, feeds = (normalize_domain(name) for name in
                                     (cfg.zone, cfg.reverse_zone, layout.rpz_zone, layout.rpz_feeds_zone))
+    clients = sorted({str(ipaddress.ip_network(str(c), strict=False)) for c in devices})
     policy = (
         f'dnssec-policy "{POLICY_NAME}" {{\n'
         "    keys {\n"
@@ -139,13 +168,29 @@ def render_zones(cfg: Config) -> str:
         "};\n"
     )
     signing = [f'dnssec-policy "{POLICY_NAME}"', "inline-signing yes", f'key-directory "{layout.key_dir.as_posix()}"']
-    return "\n".join((
-        HEADER, policy,
+    private = ["allow-query { localhost; }"]
+    lab_zones = (
         _zone_statement(forward, layout.zone_path(forward).as_posix(), signing),
         _zone_statement(reverse, layout.zone_path(reverse).as_posix(), []),
-        _zone_statement(rpz, layout.zone_path(rpz).as_posix(), ["allow-query { localhost; }"]),
-        _zone_statement(feeds, layout.zone_path(feeds).as_posix(), ["allow-query { localhost; }"]),
-    ))
+    )
+    policy_zones = (
+        _zone_statement(rpz, layout.zone_path(rpz).as_posix(), private),
+        _zone_statement(feeds, layout.zone_path(feeds).as_posix(), private),
+    )
+    if not clients:
+        return "\n".join((HEADER, policy, *lab_zones, *policy_zones))
+    views = [_view(MAIN_VIEW, [*(f"!{c}" for c in clients), "any"], [*lab_zones, *policy_zones])]
+    for client in clients:
+        own = device_zone(layout, client)
+        views.append(_view(device_view(client), [client], [
+            f'response-policy {{ zone "{own}"; zone "{rpz}"; zone "{feeds}"; }} '
+            "qname-wait-recurse no min-update-interval 5;\n",
+            f'zone "{forward}" {{ in-view "{MAIN_VIEW}"; }};\n',
+            f'zone "{reverse}" {{ in-view "{MAIN_VIEW}"; }};\n',
+            *policy_zones,
+            _zone_statement(own, layout.zone_path(own).as_posix(), private),
+        ]))
+    return "\n".join((HEADER, policy, *views))
 
 
 def rpz_entries(conn: sqlite3.Connection) -> RpzEntries:
@@ -163,6 +208,14 @@ def rpz_entries(conn: sqlite3.Connection) -> RpzEntries:
         if not is_local(name, zones) and not allowed.intersection(candidate_names(name))
     }
     return RpzEntries(blocked=tuple(sorted(blocked)), allowed=tuple(sorted(allowed)))
+
+
+def device_entries(conn: sqlite3.Connection, client: str) -> RpzEntries:
+    """One device's zone: its block rules (local zones skipped). It is consulted before the shared zones."""
+    snapshot = policies.load_snapshot(conn)
+    rules = snapshot.device_rules.get(client, {})
+    blocked = {name for name in rules if not is_local(name, snapshot.local_zones)}
+    return RpzEntries(blocked=tuple(sorted(blocked)), allowed=())
 
 
 def feed_entries(conn: sqlite3.Connection) -> RpzEntries:

@@ -41,6 +41,10 @@ class FakeBind:
         self._event("config", "reload")
         return True
 
+    def publish_devices(self, conn, cfg, *, now, **_options):
+        self._event("devices", "reload")
+        return 1
+
     def publish_all(self, conn, cfg, *, now, reload=True):
         self._event(f"all reload={reload}", "reload")
         return {"config_changed": True, "zones_changed": [cfg.zone], "rpz_names": 3}
@@ -105,6 +109,20 @@ def test_firewall_rules_and_categories(run):
     categories = run("blocklist", "list").output
     assert any(line.startswith("social") and "off" in line for line in categories.splitlines())
     assert "Synced" in run("blocklist", "update").output
+
+
+def test_device_rules_from_the_terminal(run):
+    bind = FakeBind()
+    added = run("block", "add", "youtube.com", "--device", "192.168.56.50", "--category", "social",
+                bind=bind, mode="bind")
+    assert added.exit_code == 0 and "192.168.56.50/32" in added.output
+    listing = run("block", "list").output
+    assert any("youtube.com" in line and "192.168.56.50/32" in line for line in listing.splitlines())
+    assert run("block", "del", "youtube.com", "--device", "192.168.56.99").exit_code == 1
+    assert run("block", "del", "youtube.com", "--device", "192.168.56.50", bind=bind, mode="bind").exit_code == 0
+    assert "youtube.com" not in run("block", "list").output
+    assert run("block", "add", "youtube.com", "--device", "nonsense").exit_code == 1
+    assert bind.events == ["devices", "devices"]
 
 
 def test_firewall_changes_republish_the_response_policy_zone(run):

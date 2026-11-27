@@ -48,6 +48,12 @@ Status: implemented. Unit tests use a recording fake for the BIND tools; `tests/
 | `zone_dir/db.rpz.local` (rules zone, consulted first) | SOA/NS + for every blocked name `name CNAME .` and `*.name CNAME .`; for every allow rule `name CNAME rpz-passthru.` and `*.name CNAME rpz-passthru.`. Sources: custom block rules and ML detections (category `ml`, while enabled). Names covered by an allow rule (the name or a parent) and names inside local zones are left out — this reproduces `dnscore.policy.evaluate` | `named-checkzone`, `rndc reload rpz.local` |
 | `zone_dir/db.rpz-feeds.local` (feeds zone) | Same layout; every name of the *enabled* feed categories downloaded by `dnscore/feeds.py` (StevenBlack, EasyPrivacy, URLhaus, Phishing Army, NoCoin; ~340,000 names). Local names and names whose parent is listed are left out; allow rules need no exclusion because the rules zone is consulted first | `named-checkzone` (300 s limit), `rndc reload rpz-feeds.local` |
 
+| `zone_dir/db.dev-<hash>.rpz.local` (one per device) | Block rules for one device or subnet (`device_rules` table). When at least one exists, `zones.conf` switches to **views**: view `lab` (`match-clients { !<device>; …; any; }`) holds every zone as above; each device gets view `dev-<hash>` (`match-clients { <device>; }`) with `response-policy { zone "dev-<hash>.rpz.local"; zone "rpz.local"; zone "rpz-feeds.local"; }`, the lab zones shared with `in-view "lab"`, and its own copies of the two policy zones (BIND does not allow `in-view` for response-policy zones). A device rule therefore wins over an allow rule for that device only. At most 8 devices (each view loads the feeds zone again) | `named-checkzone`; a new or removed device → full `rndc reload`; otherwise `rndc reload <zone> IN <view>` |
+
+With views, every `rndc reload`/`sign` of a zone names its view (`rndc reload rpz.local IN lab`, once per view
+that loads it). The installer disables Ubuntu's `named.conf.default-zones` (kept as `.orig`) because BIND refuses
+zones outside views once views exist.
+
 `/etc/bind/named.conf.options` contains only `include "/etc/bind/sentinel/options.conf";` and
 `/etc/bind/named.conf.local` only `include "/etc/bind/sentinel/zones.conf";` (written once by
 `scripts/install.sh`; the originals are kept as `*.orig`).
