@@ -430,3 +430,6 @@ code { padding: 1px 6px; border-radius: var(--radius-xs); background: var(--pane
 .ip-list, .dl-ips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ip-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px;
   background: rgba(148, 163, 184, 0.1); font-family: ui-monospace, monospace; font-size: 0.85rem; }
+.sidebar-foot { display: flex; flex-direction: column; gap: 8px; }
+.nav-help { display: inline-flex; align-items: center; gap: 8px; color: var(--text-3, #94a3b8); text-decoration: none; }
+.nav-help:hover, .nav-help[aria-current] { color: var(--blue, #3b82f6); }

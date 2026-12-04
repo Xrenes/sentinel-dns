@@ -1,9 +1,9 @@
-/* Dashboard: live stat cards, recent threats, top categories, system status and 24h traffic. */
+/* Dashboard: live stat cards, recent threats, top categories, system status, then traffic analysis (analytics.js). */
 import { $, $$, animateBars, api, countUp, fmt, html, icon, poll, sevBadge, setText, timeAgo } from '../core.js';
 import { toast } from '../ui.js';
 import { applyStatus, initShell, markUpdated } from '../shell.js';
-import { setSeries, trafficChart } from '../charts.js';
 import { openDetails } from '../details.js';
+import '../analytics.js';
 
 const REFRESH_MS = 5000;
 const els = {
@@ -21,7 +21,6 @@ const els = {
 };
 
 initShell({ pollStatus: false });
-const chart = trafficChart($('#traffic-chart'));
 let firstLoad = true;
 let threatKeys = null;  // null = nothing rendered yet (an empty result must still draw the empty state)
 let failures = 0;
@@ -137,7 +136,6 @@ async function refresh() {
   renderThreats(data.threats);
   renderCategories(data.categories);
   renderStatus(data.status);
-  setSeries(chart, data.traffic.labels, [data.traffic.allowed, data.traffic.blocked]);
   markUpdated();
   firstLoad = false;
   failures = 0;

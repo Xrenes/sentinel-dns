@@ -19,7 +19,7 @@
     <span class="guide-step">03</span>
     {{ icon('shield', 'guide-icon') }}
     <h2>Tune protection</h2>
-    <p>Enable blocklist categories, and add allow/block rules on <a href="/policies">Policies</a>.</p>
+    <p>Enable blocklist categories, and add allow/block rules on <a href="/policies">Firewall</a>.</p>
   </article>
   <article class="card guide-card reveal" style="--i:3">
     <span class="guide-step">04</span>
@@ -80,7 +80,7 @@
       <tbody>
         <tr><td><code>dnsctl status</code></td><td>Dashboard → System Status</td></tr>
         <tr><td><code>dnsctl record add A www 192.168.56.20</code></td><td>Domains → Add Record</td></tr>
-        <tr><td><code>dnsctl block add bad.example.com</code></td><td>Policies → Custom Rules</td></tr>
+        <tr><td><code>dnsctl block add bad.example.com</code></td><td>Firewall → Custom Rules</td></tr>
         <tr><td><code>dnsctl test www.lab.local --type A</code></td><td>Query Tester</td></tr>
         <tr><td><code>dnsctl stats</code></td><td>Dashboard stat cards (<code>--range 24h|7d</code> for totals)</td></tr>
         <tr><td><code>dnsctl logs --blocked --follow</code></td><td>Threats → live log</td></tr>

@@ -12,16 +12,17 @@ bp = Blueprint("views", __name__)
 # key, path, page title, sidebar label, icon
 PAGES = (
     ("dashboard", "/", "DNS FIREWALL DASHBOARD", "Dashboard", "chart-column"),
-    ("policies", "/policies", "SECURITY POLICIES", "Policies", "shield"),
-    ("analytics", "/analytics", "TRAFFIC ANALYTICS", "Analytics", "activity"),
+    ("policies", "/policies", "DNS FIREWALL", "Firewall", "shield"),
     ("threats", "/threats", "THREAT LOG", "Threats", "triangle-alert"),
     ("domains", "/domains", "DOMAIN RECORDS", "Domains", "globe"),
     ("query", "/query", "QUERY TESTER", "Query Tester", "scan-search"),
-    ("users", "/users", "USERS & TRAFFIC", "Users", "users"),
     ("settings", "/settings", "SYSTEM SETTINGS", "Settings", "settings"),
     ("help", "/help", "HELP & DOCUMENTATION", "Help", "circle-help"),
 )
-NAV = tuple({"key": key, "path": path, "label": label, "icon": icon} for key, path, _, label, icon in PAGES)
+HIDDEN = frozenset({"help"})  # reachable from the "?" link in the sidebar footer, not the menu
+NAV = tuple({"key": key, "path": path, "label": label, "icon": icon}
+            for key, path, _, label, icon in PAGES if key not in HIDDEN)
+MERGED = {"/analytics": "/", "/users": "/"}  # pages folded into the dashboard; old links still work
 
 
 def _page_view(key: str, title: str) -> Callable:
@@ -38,3 +39,7 @@ def _page_view(key: str, title: str) -> Callable:
 
 for _key, _path, _title, _label, _icon in PAGES:
     bp.add_url_rule(_path, _key, _page_view(_key, _title))
+
+
+for _old, _new in MERGED.items():
+    bp.add_url_rule(_old, _old.strip("/"), lambda _new=_new: redirect(_new))

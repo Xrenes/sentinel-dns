@@ -16,9 +16,9 @@ def test_login_page_renders_with_csrf_field(client):
 
 
 def test_pages_redirect_to_login_when_anonymous(client):
-    response = client.get("/analytics")
+    response = client.get("/policies")
     assert response.status_code == 302
-    assert "/login?next=/analytics" in response.headers["Location"]
+    assert "/login?next=/policies" in response.headers["Location"]
 
 
 def test_api_requires_authentication(client):
@@ -181,3 +181,9 @@ def test_busy_hashing_does_not_use_up_login_attempts(app, monkeypatch):
         assert login(client, "admin", ADMIN_PASSWORD).status_code == 503
     monkeypatch.undo()
     assert login(client, "admin", ADMIN_PASSWORD).status_code == 302
+
+
+def test_merged_pages_redirect_to_dashboard(admin):
+    for old in ("/analytics", "/users"):
+        response = admin.get(old)
+        assert response.status_code == 302 and response.headers["Location"].endswith("/")

@@ -71,16 +71,94 @@
   </div>
 </section>
 
-<section class="panel section reveal" style="--i:7">
-  {% call panel_head('Query Traffic · Last 24 Hours', 'chart-column') %}
+<section class="toolbar section reveal" style="--i:7">
+  <div class="toolbar-text">
+    <span class="toolbar-title">Traffic analysis</span>
+    <span class="muted-note" id="range-note">Last 24 hours, hourly buckets</span>
+  </div>
+  <div class="segmented" id="range-switch" role="tablist" aria-label="Time range">
+    <button type="button" class="is-active" data-value="24h" role="tab">24H</button>
+    <button type="button" data-value="7d" role="tab">7D</button>
+  </div>
+</section>
+
+<section class="kpi-grid section-sm">
+  <article class="card kpi reveal" style="--i:8">
+    <div class="kpi-label">{{ icon('globe', 'icon-sm') }}Total Queries</div>
+    <div class="kpi-value tone-blue" id="kpi-total">0</div>
+    <div class="kpi-sub" id="kpi-domains">0 unique domains</div>
+  </article>
+  <article class="card kpi reveal" style="--i:9">
+    <div class="kpi-label">{{ icon('shield', 'icon-sm') }}Block Rate</div>
+    <div class="kpi-value tone-red" id="kpi-block-rate">0%</div>
+    <div class="kpi-sub" id="kpi-blocked">0 blocked</div>
+  </article>
+  <article class="card kpi reveal" style="--i:10">
+    <div class="kpi-label"{% if not demo_mode %} title="Estimated from BIND's statistics: time spent waiting for upstream servers divided by cache lookups"{% endif %}>{{ icon('timer', 'icon-sm') }}Avg Response{% if not demo_mode %} (est.){% endif %}</div>
+    <div class="kpi-value tone-blue" id="kpi-latency">0ms</div>
+    <div class="kpi-sub" id="kpi-cache">0% cache hit rate</div>
+  </article>
+  <article class="card kpi reveal" style="--i:11">
+    <div class="kpi-label">{{ icon('network', 'icon-sm') }}Active Clients</div>
+    <div class="kpi-value tone-green" id="kpi-clients">0</div>
+    <div class="kpi-sub">unique source addresses</div>
+  </article>
+</section>
+
+<section class="panel section reveal" style="--i:12">
+  {% call panel_head('Query Traffic', 'chart-column') %}
   <div class="panel-actions legend">
     <span><i style="--c:#3b82f6"></i>ALLOWED</span>
     <span><i style="--c:#ef4444"></i>BLOCKED</span>
   </div>
   {% endcall %}
-  <div class="panel-body">
-    <div class="chart-box"><canvas id="traffic-chart" role="img" aria-label="Allowed and blocked queries per hour"></canvas></div>
+  <div class="panel-body"><div class="chart-box chart-lg"><canvas id="traffic-chart" role="img" aria-label="Allowed and blocked queries over time"></canvas></div></div>
+</section>
+
+<section class="three-col section">
+  <article class="panel reveal" style="--i:13">
+    {{ panel_head('Query Types', 'layers') }}
+    <div class="panel-body donut-layout">
+      <div class="chart-box chart-donut"><canvas id="qtype-chart" role="img" aria-label="Queries by record type"></canvas></div>
+      <ul class="legend-list" id="qtype-legend"></ul>
+    </div>
+  </article>
+  <article class="panel reveal" style="--i:14">
+    {{ panel_head('Blocks by Category', 'circle-x') }}
+    <div class="panel-body"><div class="chart-box"><canvas id="category-chart" role="img" aria-label="Blocked queries by category"></canvas></div></div>
+  </article>
+  <article class="panel reveal" style="--i:15">
+    {{ panel_head('Detection Sources', 'radar') }}
+    <div class="panel-body donut-layout">
+      <div class="chart-box chart-donut"><canvas id="source-chart" role="img" aria-label="Blocked queries by detection source"></canvas></div>
+      <ul class="legend-list" id="source-legend"></ul>
+    </div>
+  </article>
+</section>
+
+<section class="panel section reveal" style="--i:16">
+  {% call panel_head('Response Time & Cache', 'timer') %}
+  <div class="panel-actions legend">
+    <span><i style="--c:#60a5fa"></i>AVG MS</span>
+    <span><i style="--c:#22c55e"></i>CACHE HIT %</span>
   </div>
+  {% endcall %}
+  <div class="panel-body"><div class="chart-box"><canvas id="latency-chart" role="img" aria-label="Average response time and cache hit rate"></canvas></div></div>
+</section>
+
+<section class="three-col section">
+  <article class="panel reveal" style="--i:17">
+    {{ panel_head('Top Allowed Domains', 'circle-check') }}
+    <div class="panel-body"><div class="toplist" id="top-domains">{{ skeleton_rows(6, 'top-row') }}</div></div>
+  </article>
+  <article class="panel reveal" style="--i:18">
+    {{ panel_head('Top Blocked Domains', 'ban') }}
+    <div class="panel-body"><div class="toplist" id="top-blocked">{{ skeleton_rows(6, 'top-row') }}</div></div>
+  </article>
+  <article class="panel reveal" style="--i:19">
+    {{ panel_head('Top Clients', 'network') }}
+    <div class="panel-body"><div class="toplist" id="top-clients">{{ skeleton_rows(6, 'top-row') }}</div></div>
+  </article>
 </section>
 {% endblock %}
 

@@ -1,14 +1,14 @@
-/* Analytics: KPIs, traffic, record types, categories, sources, latency and top lists. */
-import { $, animateBars, api, countUp, fmt, html, poll } from '../core.js';
-import { segmented, toast } from '../ui.js';
-import { initShell, markUpdated } from '../shell.js';
-import { COLORS, PALETTE, barChart, doughnutChart, latencyChart, setSeries, trafficChart } from '../charts.js';
+/* Dashboard → traffic analysis (range-based): KPIs, traffic, record types, categories, sources, latency and top lists. */
+import { $, animateBars, api, countUp, fmt, html, poll } from './core.js';
+import { segmented, toast } from './ui.js';
+import { markUpdated } from './shell.js';
+import { openReport } from './device-report.js';
+import { COLORS, PALETTE, barChart, doughnutChart, latencyChart, setSeries, trafficChart } from './charts.js';
 
 const REFRESH_MS = 30000;
 const SOURCE_COLORS = { feed: '#3b82f6', policy: '#facc15' };
 const RANGE_NOTES = { '24h': 'Last 24 hours, hourly buckets', '7d': 'Last 7 days, daily buckets' };
 
-initShell();
 const charts = {
   traffic: trafficChart($('#traffic-chart')),
   qtypes: doughnutChart($('#qtype-chart')),
@@ -18,6 +18,7 @@ const charts = {
 };
 let range = '24h';
 let stopPolling = null;
+let clients = [];
 let requestSeq = 0;  // only the newest request may render (range switches race slow responses)
 
 function renderKpis(kpis) {
@@ -42,14 +43,14 @@ function renderDonut(chart, legendEl, items) {
   renderLegend(legendEl, items);
 }
 
-function renderTopList(el, rows, { name, note, color }) {
+function renderTopList(el, rows, { name, note, color, clickable = false }) {
   if (!rows.length) {
     el.innerHTML = html`<p class="empty">No data in this window.</p>`;
     return;
   }
   const max = Math.max(...rows.map((row) => row.count));
   el.innerHTML = html`${rows.map((row, i) => html`
-    <div class="top-row fade-in" style="animation-delay:${i * 45}ms">
+    <div class="top-row fade-in${clickable ? ' row-click' : ''}" style="animation-delay:${i * 45}ms" data-row="${i}">
       <span class="top-name" title="${name(row)}">${name(row)}${note(row) ? html`<small>${note(row)}</small>` : ''}</span>
       <span class="top-count">${fmt.int(row.count)}</span>
       <span class="top-bar"><span data-scale="${(row.count / max) * 100}" style="--bar:${color(row)}"></span></span>
@@ -80,7 +81,9 @@ async function load() {
     name: (r) => r.client_ip,
     note: (r) => r.hostname || '',
     color: (r) => (r.blocked / r.count > 0.3 ? COLORS.red : COLORS.green),
+    clickable: true,
   });
+  clients = data.top_clients;
   markUpdated();
 }
 
@@ -95,3 +98,8 @@ segmented($('#range-switch'), (value) => {
   start();
 });
 start();
+
+$('#top-clients').addEventListener('click', (event) => {
+  const client = clients[Number(event.target.closest('[data-row]')?.dataset.row)];
+  if (client) openReport(client, range);
+});

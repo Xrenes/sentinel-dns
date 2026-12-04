@@ -16,9 +16,9 @@ from web import create_app  # noqa: E402
 pytestmark = pytest.mark.e2e
 PASSWORD = "e2e-pass-123"
 PAGES = {
-    "/": "DNS FIREWALL DASHBOARD", "/policies": "SECURITY POLICIES", "/analytics": "TRAFFIC ANALYTICS",
+    "/": "DNS FIREWALL DASHBOARD", "/policies": "DNS FIREWALL",
     "/threats": "THREAT LOG", "/domains": "DOMAIN RECORDS", "/query": "QUERY TESTER",
-    "/users": "USERS & TRAFFIC", "/settings": "SYSTEM SETTINGS", "/help": "HELP & DOCUMENTATION",
+    "/settings": "SYSTEM SETTINGS", "/help": "HELP & DOCUMENTATION",
 }
 
 
@@ -155,11 +155,11 @@ def test_category_list_looks_up_ip_addresses(page, live_server):
     expect(first.locator(".dl-ips")).not_to_contain_text("click to look up")
 
 
-def test_users_page_opens_a_traffic_report(page, live_server):
+def test_dashboard_device_opens_a_traffic_report(page, live_server):
     expect = sync_api.expect
-    page.goto(f"{live_server}/users")
-    expect(page.locator("#kpi-users")).not_to_have_text("0")
-    page.locator("#clients-body tr[data-index]").first.click()
+    page.goto(f"{live_server}/")
+    expect(page.locator("#latency-chart")).to_be_attached()  # analytics panels live on the dashboard now
+    page.locator("#top-clients [data-row]").first.click()
     report = page.locator("#report")
     expect(report).to_contain_text("Query traffic")
     expect(report).to_contain_text("Blocked categories")

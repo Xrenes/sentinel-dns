@@ -1,41 +1,10 @@
-/* Users: every device that uses Sentinel, with a per-user traffic report (graph, categories, sites, threats). */
-import { $, api, countUp, fmt, html, icon, poll, sevBadge, timeAgo } from '../core.js';
-import { openModal, toast } from '../ui.js';
-import { initShell, markUpdated } from '../shell.js';
-import { setSeries, trafficChart } from '../charts.js';
-import { openDetails } from '../details.js';
+/* One device's traffic report: totals, graph, blocked categories, top sites and recent blocked lookups. */
+import { $, api, fmt, html, icon, sevBadge } from './core.js';
+import { openModal } from './ui.js';
+import { setSeries, trafficChart } from './charts.js';
+import { openDetails } from './details.js';
 
-const REFRESH_MS = 10000;
-initShell();
-const body = $('#clients-body');
-const rangeSelect = $('#range');
-let clients = [];
-
-const name = (c) => c.hostname ? html`<span class="cell-strong">${c.hostname}</span> <span class="cell-dim">${c.client_ip}</span>`
-  : html`<span class="cell-strong">${c.client_ip}</span>`;
 const catLabel = (c) => c ? html`<span style="color:${c.color}">${c.name}</span>` : html`<span class="cell-dim">—</span>`;
-
-function row(c, i) {
-  return html`
-    <tr class="row-click" data-index="${i}" tabindex="0" title="Click for this user's traffic report">
-      <td><span class="user-cell"><span class="avatar">${icon('router', 'icon-sm')}</span>${name(c)}</span></td>
-      <td>${fmt.int(c.queries)}</td>
-      <td class="${c.blocked ? 'tone-amber' : 'cell-dim'}">${fmt.int(c.blocked)}</td>
-      <td class="${c.threats ? 'tone-red' : 'cell-dim'}">${fmt.int(c.threats)}</td>
-      <td class="cell-dim">${fmt.int(c.domains)}</td>
-      <td>${catLabel(c.top_category)}</td>
-      <td class="cell-dim" title="${fmt.dateTime(c.last_seen)}">${timeAgo(c.last_seen)}</td>
-    </tr>`;
-}
-
-async function load() {
-  const { data } = await api(`/api/clients?range=${rangeSelect.value}`);
-  clients = data.clients;
-  Object.entries(data.summary).forEach(([key, value]) => countUp($(`#kpi-${key}`), value, { duration: 700 }));
-  body.innerHTML = clients.length ? html`${clients.map(row)}`
-    : html`<tr><td colspan="7"><div class="empty-state">${icon('users', 'empty-icon')}<p>No device has used Sentinel in this period.</p></div></td></tr>`;
-  markUpdated();
-}
 
 const stat = (label, value, tone = '') => html`
   <div class="metric"><div class="metric-label">${label}</div><div class="metric-value ${tone}">${value}</div></div>`;
@@ -60,8 +29,8 @@ function threatTable(threats) {
         <td>${catLabel(t.category)}</td><td>${sevBadge(t.severity)}</td></tr>`)}</tbody></table></div>`;
 }
 
-async function openReport(client) {
-  const range = rangeSelect.value;
+/** Open one device's traffic report; client = { client_ip, hostname }, range = "24h" | "7d". */
+export async function openReport(client, range = '24h') {
   const modal = openModal({
     title: `${client.hostname || client.client_ip} · traffic report (${range === '7d' ? 'last 7 days' : 'last 24 hours'})`,
     wide: true,
@@ -113,13 +82,3 @@ async function openReport(client) {
   }
 }
 
-body.addEventListener('click', (event) => {
-  const tr = event.target.closest('tr[data-index]');
-  if (tr) openReport(clients[Number(tr.dataset.index)]);
-});
-body.addEventListener('keydown', (event) => {
-  const tr = event.target.closest('tr[data-index]');
-  if (tr && event.key === 'Enter') openReport(clients[Number(tr.dataset.index)]);
-});
-rangeSelect.addEventListener('change', () => load().catch((e) => toast(e.message, 'error')));
-poll(load, REFRESH_MS, (e) => toast(e.message, 'error'));
