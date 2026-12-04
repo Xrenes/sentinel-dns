@@ -9,11 +9,11 @@ from flask import current_app, request
 
 from dnscore.bind import statschannel
 from dnscore.catalog import CATEGORY_BY_KEY, SEVERITIES, SOURCE_LABELS, category_view
-from dnscore.repositories import querylog, records, stats
+from dnscore.repositories import clients, querylog, records, stats
 from dnscore.repositories.querylog import ThreatFilter
 from dnscore.services.status import system_status
 from dnscore.timeutil import get_zone, local_midnight, now_ts, range_start
-from dnscore.validators import validate_choice
+from dnscore.validators import validate_choice, validate_ip
 
 from ..auth import login_required
 from ..cache import TTLCache
@@ -127,3 +127,29 @@ def threats():
         "pages": max(1, -(-total // per_page)),
         "severity_counts": querylog.severity_counts(conn, flt.since),
     })
+
+
+def _client_range() -> str:
+    return validate_choice(request.args.get("range", "24h"), ("24h", "7d"), "range", "Range")
+
+
+@bp.get("/clients")
+@login_required
+def client_list():
+    """Every device that used the DNS server in the range, with its totals."""
+    conn, now = get_db(), now_ts()
+    range_key = _client_range()
+    return ok({"range": range_key,
+               **clients.overview(conn, range_start(range_key, now), records.ptr_hostnames(conn))})
+
+
+@bp.get("/clients/detail")
+@login_required
+def client_detail():
+    """One device's traffic report (?ip=...)."""
+    conn, now = get_db(), now_ts()
+    range_key = _client_range()
+    ip = validate_ip(request.args.get("ip") or "", field="ip")
+    return ok({"range": range_key, **clients.detail(
+        conn, ip, since=range_start(range_key, now), now=now, range_key=range_key, tz=_zone(),
+        hostnames=records.ptr_hostnames(conn))})

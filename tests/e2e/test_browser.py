@@ -18,7 +18,7 @@ PASSWORD = "e2e-pass-123"
 PAGES = {
     "/": "DNS FIREWALL DASHBOARD", "/policies": "SECURITY POLICIES", "/analytics": "TRAFFIC ANALYTICS",
     "/threats": "THREAT LOG", "/domains": "DOMAIN RECORDS", "/query": "QUERY TESTER",
-    "/users": "USER MANAGEMENT", "/settings": "SYSTEM SETTINGS", "/help": "HELP & DOCUMENTATION",
+    "/users": "USERS & TRAFFIC", "/settings": "SYSTEM SETTINGS", "/help": "HELP & DOCUMENTATION",
 }
 
 
@@ -153,3 +153,22 @@ def test_category_list_looks_up_ip_addresses(page, live_server):
     expect(first).to_be_visible()
     first.click()
     expect(first.locator(".dl-ips")).not_to_contain_text("click to look up")
+
+
+def test_users_page_opens_a_traffic_report(page, live_server):
+    expect = sync_api.expect
+    page.goto(f"{live_server}/users")
+    expect(page.locator("#kpi-users")).not_to_have_text("0")
+    page.locator("#clients-body tr[data-index]").first.click()
+    report = page.locator("#report")
+    expect(report).to_contain_text("Query traffic")
+    expect(report).to_contain_text("Blocked categories")
+    expect(page.locator("#report-chart")).to_be_visible()
+
+
+def test_settings_holds_accounts_and_audit(page, live_server):
+    expect = sync_api.expect
+    page.goto(f"{live_server}/settings")
+    expect(page.locator("#users-body tr").first).to_contain_text("admin")
+    expect(page.locator("#password-form")).to_be_visible()
+    expect(page.locator("#audit-body")).to_be_attached()

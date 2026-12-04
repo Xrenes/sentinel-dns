@@ -17,7 +17,7 @@ PAGES = (
     ("threats", "/threats", "THREAT LOG", "Threats", "triangle-alert"),
     ("domains", "/domains", "DOMAIN RECORDS", "Domains", "globe"),
     ("query", "/query", "QUERY TESTER", "Query Tester", "scan-search"),
-    ("users", "/users", "USER MANAGEMENT", "Users", "users"),
+    ("users", "/users", "USERS & TRAFFIC", "Users", "users"),
     ("settings", "/settings", "SYSTEM SETTINGS", "Settings", "settings"),
     ("help", "/help", "HELP & DOCUMENTATION", "Help", "circle-help"),
 )
@@ -28,8 +28,8 @@ def _page_view(key: str, title: str) -> Callable:
     @login_required
     def view():
         user = current_user()
-        if user.must_change_password and key != "users":
-            return redirect(url_for("views.users", setup=1))  # first run: choose a real password
+        if user.must_change_password and key != "settings":
+            return redirect(url_for("views.settings", setup=1))  # first run: choose a real password
         return render_template(f"pages/{key}.html", page=key, title=title, nav=NAV, user=user)
 
     view.__name__ = f"{key}_page"

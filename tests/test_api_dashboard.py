@@ -123,3 +123,31 @@ def test_status_endpoint(admin):
     status = admin.get("/api/status").get_json()["data"]
     assert status["mode"] == "demo"
     assert status["cards"][1]["state"] == "SYNCED"
+
+
+def test_clients_lists_every_user_with_totals(admin, traffic):
+    data = admin.get("/api/clients").get_json()["data"]
+    assert data["summary"] == {"users": 2, "queries": 6, "blocked": 4, "threats": 2}
+    first, second = data["clients"]
+    assert (first["client_ip"], first["queries"], first["blocked"], first["threats"]) == ("192.168.56.101", 5, 3, 1)
+    assert second["client_ip"] == "192.168.56.102"
+    assert second["top_category"]["key"] == "phishing"
+
+
+def test_client_detail_report(admin, traffic):
+    data = admin.get("/api/clients/detail?ip=192.168.56.101").get_json()["data"]
+    assert data["summary"]["queries"] == 5
+    assert sum(data["traffic"]["allowed"]) == 2 and sum(data["traffic"]["blocked"]) == 3
+    assert len(data["traffic"]["labels"]) == 24
+    assert {c["category"]["key"] for c in data["categories"]} == {"advertising", "phishing", "other"}
+    assert data["top_sites"] == [{"domain": "google.com", "count": 2}]
+    assert data["threats"][0]["domain"] == "bad-actor.top"
+
+
+def test_client_detail_rejects_bad_input(admin):
+    assert admin.get("/api/clients/detail?ip=nope").status_code == 422
+    assert admin.get("/api/clients?range=1y").status_code == 422
+
+
+def test_viewer_can_see_users(viewer, traffic):
+    assert viewer.get("/api/clients").status_code == 200

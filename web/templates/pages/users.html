@@ -2,59 +2,41 @@
 {% from "macros.html" import icon, panel_head %}
 
 {% block content %}
-<section class="split">
-  <article class="panel reveal" style="--i:0">
-    {% call panel_head('Accounts', 'users') %}
-    <div class="panel-actions">
-      <button class="btn btn-primary" id="add-user-btn" type="button" data-admin>{{ icon('user-plus') }}<span>Add User</span></button>
+<section class="stat-grid">
+  {% for id, label, ico, tone, sub in [
+    ('users', 'Active Users', 'users', 'blue', 'devices that used Sentinel'),
+    ('queries', 'DNS Queries', 'globe', 'green', 'lookups from all users'),
+    ('blocked', 'Blocked Lookups', 'shield', 'amber', 'stopped by the firewall'),
+    ('threats', 'Threats', 'triangle-alert', 'red', 'critical or high severity')] %}
+  <article class="card stat-card reveal" style="--i:{{ loop.index0 }}">
+    <div class="stat-top">
+      <div>
+        <div class="stat-value tone-{{ tone }}" id="kpi-{{ id }}">0</div>
+        <div class="stat-label">{{ label }}</div>
+      </div>
+      {{ icon(ico, 'stat-icon icon-' ~ tone) }}
     </div>
-    {% endcall %}
-    <div class="table-wrap">
-      <table class="table">
-        <thead><tr><th>User</th><th>Role</th><th>Created</th><th>Last Login</th><th class="actions"></th></tr></thead>
-        <tbody id="users-body"><tr><td colspan="5" class="empty">Loading accounts…</td></tr></tbody>
-      </table>
-    </div>
+    <div class="stat-sub tone-muted">{{ icon('activity', 'icon-sm') }}<span>{{ sub }}</span></div>
   </article>
-
-  <article class="panel reveal" style="--i:1">
-    {{ panel_head('Change Password', 'key-round') }}
-    <div class="panel-body">
-      <form class="stack-form" id="password-form" novalidate>
-        <label class="field"><span class="field-label">Current password</span>
-          <input class="input" type="password" name="current_password" autocomplete="current-password" maxlength="128" required>
-          <span class="field-error"></span></label>
-        <label class="field"><span class="field-label">New password</span>
-          <input class="input" type="password" name="new_password" autocomplete="new-password" minlength="10" maxlength="128" required>
-          <span class="field-error"></span></label>
-        <label class="field"><span class="field-label">Confirm new password</span>
-          <input class="input" type="password" name="confirm_password" autocomplete="new-password" maxlength="128" required>
-          <span class="field-error"></span></label>
-        <div class="strength" aria-hidden="true"><span class="strength-bar" id="strength-bar"></span></div>
-        <button class="btn btn-primary" type="submit">{{ icon('save') }}<span>Update Password</span></button>
-      </form>
-    </div>
-  </article>
+  {% endfor %}
 </section>
 
-<section class="two-col section" data-admin-only>
-  <article class="panel reveal" style="--i:2">
-    {{ panel_head('Login Activity', 'fingerprint') }}
-    <div class="table-wrap">
-      <table class="table">
-        <thead><tr><th>Time</th><th>User</th><th>Address</th><th>Result</th></tr></thead>
-        <tbody id="logins-body"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody>
-      </table>
-    </div>
-  </article>
-  <article class="panel reveal" style="--i:3">
-    {{ panel_head('Audit Trail', 'scroll-text') }}
-    <div class="table-wrap">
-      <table class="table">
-        <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Detail</th></tr></thead>
-        <tbody id="audit-body"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody>
-      </table>
-    </div>
-  </article>
+<section class="panel section reveal" style="--i:4">
+  {% call panel_head('Users (devices)', 'users') %}
+  <div class="panel-actions">
+    <select class="select" id="range" aria-label="Time range">
+      <option value="24h" selected>Last 24 hours</option><option value="7d">Last 7 days</option>
+    </select>
+  </div>
+  {% endcall %}
+  <p class="muted-note panel-note">Each user is a device, identified by its IP address. Click a user to see its traffic report.</p>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>User</th><th>Queries</th><th>Blocked</th><th>Threats</th><th>Sites visited</th><th>Most blocked category</th><th>Last seen</th></tr></thead>
+      <tbody id="clients-body"><tr><td colspan="7" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
 </section>
 {% endblock %}
+
+{% block scripts %}<script src="{{ asset('vendor/chart.umd.min.js') }}"></script>{% endblock %}

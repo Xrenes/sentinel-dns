@@ -80,6 +80,62 @@
   </article>
 </section>
 
+<section class="split section" id="accounts">
+  <article class="panel reveal" style="--i:6">
+    {% call panel_head('Accounts', 'users') %}
+    <div class="panel-actions">
+      <button class="btn btn-primary" id="add-user-btn" type="button" data-admin>{{ icon('user-plus') }}<span>Add User</span></button>
+    </div>
+    {% endcall %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>User</th><th>Role</th><th>Created</th><th>Last Login</th><th class="actions"></th></tr></thead>
+        <tbody id="users-body"><tr><td colspan="5" class="empty">Loading accounts…</td></tr></tbody>
+      </table>
+    </div>
+  </article>
+
+  <article class="panel reveal" style="--i:7">
+    {{ panel_head('Change Password', 'key-round') }}
+    <div class="panel-body">
+      <form class="stack-form" id="password-form" novalidate>
+        <label class="field"><span class="field-label">Current password</span>
+          <input class="input" type="password" name="current_password" autocomplete="current-password" maxlength="128" required>
+          <span class="field-error"></span></label>
+        <label class="field"><span class="field-label">New password</span>
+          <input class="input" type="password" name="new_password" autocomplete="new-password" minlength="10" maxlength="128" required>
+          <span class="field-error"></span></label>
+        <label class="field"><span class="field-label">Confirm new password</span>
+          <input class="input" type="password" name="confirm_password" autocomplete="new-password" maxlength="128" required>
+          <span class="field-error"></span></label>
+        <div class="strength" aria-hidden="true"><span class="strength-bar" id="strength-bar"></span></div>
+        <button class="btn btn-primary" type="submit">{{ icon('save') }}<span>Update Password</span></button>
+      </form>
+    </div>
+  </article>
+</section>
+
+<section class="two-col section" data-admin-only>
+  <article class="panel reveal" style="--i:8">
+    {{ panel_head('Login Activity', 'fingerprint') }}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Time</th><th>User</th><th>Address</th><th>Result</th></tr></thead>
+        <tbody id="logins-body"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </article>
+  <article class="panel reveal" style="--i:9">
+    {{ panel_head('Audit Trail', 'scroll-text') }}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Detail</th></tr></thead>
+        <tbody id="audit-body"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </article>
+</section>
+
 <div class="save-bar" id="save-bar" role="region" aria-label="Unsaved changes">
   <span class="save-text">{{ icon('info', 'icon-sm') }}<span>You have unsaved changes</span></span>
   <span class="save-actions">

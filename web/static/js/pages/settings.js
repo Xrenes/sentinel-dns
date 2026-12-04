@@ -1,7 +1,8 @@
-/* Settings: forwarders, ACL, retention, privacy, rate limiting, DNSSEC and system info. */
+/* Settings: accounts and audit (accounts.js), forwarders, ACL, retention, privacy, rate limiting, DNSSEC and system info. */
 import { $, $$, api, fmt, html, icon, isAdmin, timeAgo } from '../core.js';
 import { applyRole, copyText, toast, withBusy } from '../ui.js';
 import { initShell, markUpdated } from '../shell.js';
+import '../accounts.js';
 
 initShell();
 applyRole(isAdmin);
