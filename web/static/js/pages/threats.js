@@ -30,7 +30,7 @@ function row(threat, fresh) {
   return html`
     <tr class="row-click${fresh ? ' row-enter' : ''}" data-id="${threat.id}" title="Click for details">
       <td class="cell-dim" title="${new Date(threat.ts * 1000).toLocaleString('en-US')}">${fmt.dateTime(threat.ts)}</td>
-      <td>${threat.client_ip}</td>
+      <td>${threat.client_name ? html`<span class="cell-strong">${threat.client_name}</span> <span class="cell-dim">${threat.client_ip}</span>` : threat.client_ip}</td>
       <td class="cell-strong cell-wrap" title="${threat.domain}">${threat.domain}</td>
       <td><span style="color:${threat.category.color}">${threat.category.name}</span></td>
       <td class="cell-dim">${threat.source_label}</td>
@@ -127,7 +127,7 @@ function showDetails(t) {
     domain: t.domain,
     incoming: [
       ['Time', new Date(t.ts * 1000).toLocaleString('en-US')],
-      ['Device (client IP)', t.client_ip],
+      ['Device', t.client_name ? `${t.client_name} (${t.client_ip})` : t.client_ip],
       ['Asked for', t.domain],
       ['Record type', t.qtype],
     ],

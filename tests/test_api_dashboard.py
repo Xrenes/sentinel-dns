@@ -151,3 +151,22 @@ def test_client_detail_rejects_bad_input(admin):
 
 def test_viewer_can_see_users(viewer, traffic):
     assert viewer.get("/api/clients").status_code == 200
+
+
+def test_admin_names_a_device_and_it_shows_everywhere(admin, traffic):
+    saved = admin.put("/api/clients/name", json={"ip": "192.168.56.102", "name": "  Ali's   phone "})
+    assert saved.get_json()["data"]["name"] == "Ali's phone"
+    names = {c["client_ip"]: c["hostname"] for c in admin.get("/api/clients").get_json()["data"]["clients"]}
+    assert names["192.168.56.102"] == "Ali's phone"
+    threats = admin.get("/api/threats").get_json()["data"]
+    assert {t["client_name"] for t in threats if t["client_ip"] == "192.168.56.102"} == {"Ali's phone"}
+    top = admin.get("/api/analytics?range=24h").get_json()["data"]["top_clients"]
+    assert {c["client_ip"]: c["hostname"] for c in top}["192.168.56.102"] == "Ali's phone"
+    admin.put("/api/clients/name", json={"ip": "192.168.56.102", "name": ""})
+    assert admin.get("/api/clients/detail?ip=192.168.56.102").get_json()["data"]["hostname"] == "lab-pc-02.lab.local"  # back to PTR
+
+
+def test_device_name_rules(admin, viewer):
+    assert admin.put("/api/clients/name", json={"ip": "nope", "name": "x"}).status_code == 422
+    assert admin.put("/api/clients/name", json={"ip": "10.0.0.5", "name": "x" * 41}).status_code == 422
+    assert viewer.put("/api/clients/name", json={"ip": "10.0.0.5", "name": "x"}).status_code == 403

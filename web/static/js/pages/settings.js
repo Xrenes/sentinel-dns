@@ -135,7 +135,7 @@ function renderDnssec(state) {
 
 function renderSystem(system) {
   $('#system-info').innerHTML = html`
-    ${info('Mode', system.mode === 'demo' ? 'DEMO (simulated traffic)' : 'BIND (read-only)', system.mode === 'demo' ? 'tone-amber' : 'tone-green')}
+    ${info('Mode', system.mode === 'demo' ? 'DEMO (simulated traffic)' : 'BIND (live: changes applied to named)', system.mode === 'demo' ? 'tone-amber' : 'tone-green')}
     ${info('Version', `Sentinel ${system.version}`)}
     ${info('Python', system.python ?? DASH)}
     ${info('Panel uptime', system.uptime)}

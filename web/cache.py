@@ -23,3 +23,7 @@ class TTLCache:
         with self._lock:
             self._items[key] = (current, value)
         return value
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()

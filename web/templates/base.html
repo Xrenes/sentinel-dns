@@ -59,7 +59,7 @@
       <span class="footer-left">
         <span class="footer-name">{{ app_name | upper }} DNS FIREWALL - NETWORK PROTECTION SYSTEM</span>
         {% if demo_mode %}<span class="mode-tag" title="Traffic is simulated because BIND is not attached">DEMO DATA</span>
-        {% else %}<span class="mode-tag" title="Changes are not applied to named yet - BIND integration pending">BIND · READ-ONLY</span>{% endif %}
+        {% else %}<span class="mode-tag" title="Connected to the real BIND 9 server: every change is checked and applied with rndc">BIND · LIVE</span>{% endif %}
       </span>
       <span class="footer-right">LAST UPDATE: <span id="last-update">—</span></span>
     </footer>

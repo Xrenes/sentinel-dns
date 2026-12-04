@@ -115,27 +115,6 @@
   <div class="panel-body"><div class="chart-box chart-lg"><canvas id="traffic-chart" role="img" aria-label="Allowed and blocked queries over time"></canvas></div></div>
 </section>
 
-<section class="three-col section">
-  <article class="panel reveal" style="--i:13">
-    {{ panel_head('Query Types', 'layers') }}
-    <div class="panel-body donut-layout">
-      <div class="chart-box chart-donut"><canvas id="qtype-chart" role="img" aria-label="Queries by record type"></canvas></div>
-      <ul class="legend-list" id="qtype-legend"></ul>
-    </div>
-  </article>
-  <article class="panel reveal" style="--i:14">
-    {{ panel_head('Blocks by Category', 'circle-x') }}
-    <div class="panel-body"><div class="chart-box"><canvas id="category-chart" role="img" aria-label="Blocked queries by category"></canvas></div></div>
-  </article>
-  <article class="panel reveal" style="--i:15">
-    {{ panel_head('Detection Sources', 'radar') }}
-    <div class="panel-body donut-layout">
-      <div class="chart-box chart-donut"><canvas id="source-chart" role="img" aria-label="Blocked queries by detection source"></canvas></div>
-      <ul class="legend-list" id="source-legend"></ul>
-    </div>
-  </article>
-</section>
-
 <section class="panel section reveal" style="--i:16">
   {% call panel_head('Response Time & Cache', 'timer') %}
   <div class="panel-actions legend">

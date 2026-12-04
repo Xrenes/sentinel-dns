@@ -1,6 +1,6 @@
 /* One device's traffic report: totals, graph, blocked categories, top sites and recent blocked lookups. */
-import { $, api, fmt, html, icon, sevBadge } from './core.js';
-import { openModal } from './ui.js';
+import { $, api, fmt, html, icon, isAdmin, sevBadge } from './core.js';
+import { openModal, toast } from './ui.js';
 import { setSeries, trafficChart } from './charts.js';
 import { openDetails } from './details.js';
 
@@ -30,7 +30,7 @@ function threatTable(threats) {
 }
 
 /** Open one device's traffic report; client = { client_ip, hostname }, range = "24h" | "7d". */
-export async function openReport(client, range = '24h') {
+export async function openReport(client, range = '24h', onRenamed = () => {}) {
   const modal = openModal({
     title: `${client.hostname || client.client_ip} · traffic report (${range === '7d' ? 'last 7 days' : 'last 24 hours'})`,
     wide: true,
@@ -43,6 +43,12 @@ export async function openReport(client, range = '24h') {
     if (!box) return;
     const s = data.summary;
     box.innerHTML = html`
+      <form class="rename-bar" id="rename-form">
+        ${icon('router', 'icon-sm')}<span class="cell-dim">${data.client_ip}</span>
+        ${isAdmin ? html`<input class="input" name="name" maxlength="40" placeholder="Name this device, e.g. Ali's phone" value="${data.hostname || ''}" aria-label="Device name">
+          <button class="btn btn-primary" type="submit">${icon('save', 'icon-sm')}<span>Save name</span></button>`
+          : html`<span class="cell-strong">${data.hostname || 'unnamed device'}</span>`}
+      </form>
       <div class="metrics">
         ${stat('Queries', fmt.int(s.queries))}
         ${stat('Blocked', fmt.int(s.blocked), s.blocked ? 'tone-amber' : '')}
@@ -59,6 +65,18 @@ export async function openReport(client, range = '24h') {
       <h3 class="kv-heading">${icon('triangle-alert', 'icon-sm')} Recent blocked lookups</h3>
       ${threatTable(data.threats)}
       <p class="muted-note">First seen ${fmt.dateTime(s.first_seen)} · last seen ${fmt.dateTime(s.last_seen)}. Click a domain for its details and IP addresses.</p>`;
+    $('#rename-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const name = event.target.elements.name?.value.trim() ?? '';
+      try {
+        await api('/api/clients/name', { method: 'PUT', body: { ip: data.client_ip, name } });
+        toast(name ? `${data.client_ip} is now "${name}"` : `Name removed from ${data.client_ip}`, 'success');
+        $('#modal-title').textContent = $('#modal-title').textContent.replace(/^[^·]*·/, `${name || data.client_ip} ·`);
+        onRenamed();
+      } catch (error) {
+        toast(error.message, 'error');
+      }
+    });
     const chart = trafficChart($('#report-chart'));
     setSeries(chart, data.traffic.labels, [data.traffic.allowed, data.traffic.blocked]);
     box.addEventListener('click', (event) => {
@@ -69,7 +87,7 @@ export async function openReport(client, range = '24h') {
       openDetails({
         title: domain,
         domain,
-        incoming: [['Device (client IP)', data.client_ip], ['Asked for', domain],
+        incoming: [['Device', data.hostname ? `${data.hostname} (${data.client_ip})` : data.client_ip], ['Asked for', domain],
           t && ['Time', new Date(t.ts * 1000).toLocaleString('en-US')], t && ['Record type', t.qtype]],
         outgoing: t ? [['Result', html`<span class="tone-red">BLOCKED</span>`], ['Answer sent', 'NXDOMAIN, from the response policy zone'],
           ['Category', catLabel(t.category)], ['Blocked by', t.source_label], ['Severity', sevBadge(t.severity)]]

@@ -9,17 +9,18 @@ from flask import current_app, request
 
 from dnscore.bind import statschannel
 from dnscore.catalog import CATEGORY_BY_KEY, SEVERITIES, SOURCE_LABELS, category_view
-from dnscore.repositories import clients, querylog, records, stats
+from dnscore.errors import ValidationError
+from dnscore.repositories import audit, clients, querylog, stats
 from dnscore.repositories.querylog import ThreatFilter
 from dnscore.services.status import system_status
 from dnscore.timeutil import get_zone, local_midnight, now_ts, range_start
 from dnscore.validators import validate_choice, validate_ip
 
-from ..auth import login_required
+from ..auth import admin_required, login_required, require_user
 from ..cache import TTLCache
 from ..state import app_state, get_db
 from . import bp
-from .common import ok, query_int
+from .common import json_body, ok, query_int
 
 RECENT_THREATS = 4
 TOP_CATEGORIES = 5
@@ -90,7 +91,7 @@ def _analytics_payload(range_key: str) -> dict:
         "sources": stats.source_breakdown(conn, since),
         "top_domains": stats.top_domains(conn, since, "allowed"),
         "top_blocked": stats.top_domains(conn, since, "blocked"),
-        "top_clients": stats.top_clients(conn, since, records.ptr_hostnames(conn)),
+        "top_clients": stats.top_clients(conn, since, clients.device_names(conn)),
     }
 
 
@@ -116,8 +117,10 @@ def threats():
     page = query_int("page", 1, 1, 100_000)
     per_page = query_int("per_page", 25, 1, 100)
     rows, total = querylog.search_threats(conn, flt, page=page, per_page=per_page)
+    names = clients.device_names(conn)
     items = [
-        {**row, "category": category_view(row["category"]), "source_label": SOURCE_LABELS.get(row["source"], "")}
+        {**row, "category": category_view(row["category"]), "source_label": SOURCE_LABELS.get(row["source"], ""),
+         "client_name": names.get(row["client_ip"])}
         for row in rows
     ]
     return ok(items, meta={
@@ -140,7 +143,7 @@ def client_list():
     conn, now = get_db(), now_ts()
     range_key = _client_range()
     return ok({"range": range_key,
-               **clients.overview(conn, range_start(range_key, now), records.ptr_hostnames(conn))})
+               **clients.overview(conn, range_start(range_key, now), clients.device_names(conn))})
 
 
 @bp.get("/clients/detail")
@@ -152,4 +155,20 @@ def client_detail():
     ip = validate_ip(request.args.get("ip") or "", field="ip")
     return ok({"range": range_key, **clients.detail(
         conn, ip, since=range_start(range_key, now), now=now, range_key=range_key, tz=_zone(),
-        hostnames=records.ptr_hostnames(conn))})
+        hostnames=clients.device_names(conn))})
+
+
+@bp.put("/clients/name")
+@admin_required
+def name_client():
+    """Give a device (client IP) a readable name; an empty name removes it."""
+    data = json_body()
+    ip = validate_ip(data.get("ip") or "", field="ip")
+    name = " ".join(str(data.get("name") or "").split())
+    if len(name) > clients.NAME_MAX:
+        raise ValidationError(f"Use at most {clients.NAME_MAX} characters", "name")
+    conn = get_db()
+    clients.set_device_name(conn, ip, name)
+    _analytics_cache().clear()  # top clients show the new name at once
+    audit.record(conn, require_user().username, "device.name", f"{ip} = {name or '(removed)'}", now=now_ts())
+    return ok({"ip": ip, "name": name or None})

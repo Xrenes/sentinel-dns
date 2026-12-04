@@ -8,9 +8,26 @@ from datetime import tzinfo
 from ..catalog import SOURCE_LABELS, category_view
 from ..db import rows_to_dicts
 from ..timeutil import to_local
+from . import records, settings
 from .stats import _boundaries
 
 SEVERE = ("critical", "high")
+NAME_MAX = 40
+
+
+def device_names(conn: sqlite3.Connection) -> dict[str, str]:
+    """IP -> device name: names an admin gave win over PTR hostnames from the reverse zone."""
+    return {**records.ptr_hostnames(conn), **settings.get(conn, "device_names", {})}
+
+
+def set_device_name(conn: sqlite3.Connection, ip: str, name: str) -> None:
+    """Name a device (an empty name removes it, falling back to the PTR hostname if any)."""
+    names = dict(settings.get(conn, "device_names", {}))
+    if name:
+        names[ip] = name
+    else:
+        names.pop(ip, None)
+    settings.put(conn, "device_names", names)
 
 
 def overview(conn: sqlite3.Connection, since: int, hostnames: Mapping[str, str]) -> dict:
