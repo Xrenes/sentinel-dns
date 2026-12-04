@@ -1,4 +1,4 @@
-"""bind mode: parsing BIND's query/rpz log, rpz correlation, the file cursor, ML auto-block and the worker."""
+"""bind mode: parsing BIND's query/rpz log, rpz correlation, the file cursor and the worker."""
 from __future__ import annotations
 
 import logging
@@ -12,6 +12,7 @@ import pytest
 import web
 from dnscore import db
 from dnscore.bind import logs
+from dnscore.bind.client import PROBE_SOURCE
 from dnscore.bind.logs import BindLogIngestor, IngestResult, QueryLine, RpzRewrite, parse_line
 from dnscore.config import BindLayout, Config
 from dnscore.repositories import policies, settings
@@ -25,8 +26,6 @@ BIND_920 = FIXTURES / "bind-9.20-queries.log"
 VIEWS_920 = FIXTURES / "bind-9.20-views.log"  # the same named with a view "lan"
 BIND_918 = FIXTURES / "bind-9.18-queries.log"  # hand-written in the 9.18 layout of docs/BIND_INTEGRATION.md
 NOW = 1_792_922_400
-DGA = "xk2j9q7vbn4zt.biz"  # heuristic-v0 score 0.9852
-PHISHY = "secure-login-verify.example"  # score 0.9672
 
 
 def local_ts(*parts: int) -> int:
@@ -76,14 +75,6 @@ def ingest(conn, lines: list[str], *, anonymize: bool = False) -> IngestResult:
 
 def blocklist(conn) -> dict[str, str]:
     return {row["domain"]: row["category"] for row in conn.execute("SELECT domain, category FROM blocklist")}
-
-
-class FakeClock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 # ---------- parsing ----------
@@ -176,7 +167,7 @@ def test_trailing_dot_root_and_unknown_types():
 
 def test_real_log_rows_and_blocks(bconn):
     result = ingest(bconn, lines_of(BIND_920))
-    assert result == IngestResult(queries=17, blocked=6, skipped=0, ml_listed=0)
+    assert result == IngestResult(queries=17, blocked=6, skipped=0)
     rows = stored(bconn)
     assert len(rows) == 17
     assert {(r["measured"], r["cached"], r["response_ms"]) for r in rows} == {(0, 0, 0.0)}
@@ -232,14 +223,6 @@ def test_passthru_other_clients_and_types_leave_rows_allowed(bconn):
         ("192.168.56.101", "A", "allowed"), ("192.168.56.102", "A", "allowed"),
         ("192.168.56.101", "MX", "allowed"), ("192.168.56.101", "A", "blocked"),
     ]
-
-
-def test_blocklist_entries_from_the_ml_detector_are_labelled_ml(bconn):
-    policies.seed_blocklist(bconn, {"ml": [DGA]})
-    ingest(bconn, [query_line("15:00:00.000", DGA), rpz_line("15:00:00.001", DGA)])
-    row = stored(bconn)[0]
-    assert (row["action"], row["category"], row["source"], row["severity"]) == ("blocked", "ml", "ml", "critical")
-    assert row["confidence"] == pytest.approx(0.9852)
 
 
 def test_custom_block_rules_are_labelled_policy(bconn):
@@ -339,84 +322,35 @@ def test_poll_anonymises_when_the_setting_is_on(bconn, bind_config):
     assert stored(bconn)[0]["client_ip"] == "192.168.56.0"
 
 
-# ---------- ML auto-block ----------
 
-def test_ml_auto_block_lists_flagged_names_and_notifies(bconn, bind_config):
+def test_sentinels_own_queries_are_not_client_traffic(bconn):
+    own = PROBE_SOURCE  # status probe, DNSSEC panel and Query Tester ask named from this address
+    result = ingest(bconn, [
+        query_line("15:00:00.000", "lab.local", "SOA", client=own),
+        query_line("15:00:00.100", "lab.local", "DNSKEY", client=own),
+        query_line("15:00:00.200", "bad.example", client=own), rpz_line("15:00:00.201", "bad.example", client=own),
+        query_line("15:00:01.000", "www.lab.local"),  # a real client
+    ])
+    assert (result.queries, result.blocked, result.own) == (1, 0, 4)
+    assert [(row["client_ip"], row["domain"]) for row in stored(bconn)] == [("192.168.56.101", "www.lab.local")]
+
+
+def test_statistics_hook_runs_after_every_poll_and_its_errors_are_survived(bconn, bind_config, caplog):
     calls = []
-    write(bind_config.bind.log_file, [query_line("15:00:00.000", DGA), query_line("15:00:00.100", DGA),
-                                      query_line("15:00:00.200", "www.example")])
-    ingestor = BindLogIngestor(bind_config.db_path, bind_config.bind.log_file,
-                               on_blocklist_change=lambda: calls.append(1))
-    assert ingestor.poll(bconn).ml_listed == 1
-    assert blocklist(bconn)[DGA] == "ml"
-    assert "www.example" not in blocklist(bconn)
-    assert [r["action"] for r in stored(bconn)] == ["allowed"] * 3  # BIND answered; the next query is blocked
-    assert calls == [1]
 
+    def hook(conn) -> None:
+        calls.append(conn)
+        raise RuntimeError("statistics channel down")
 
-def test_ml_auto_block_skips_names_it_must_not_list(bconn):
-    policies.create_rule(bconn, domain=DGA, action="allow", category="other", note="", username="admin", now=NOW)
-    policies.seed_blocklist(bconn, {"phishing": ["paypa1-account-verify.top"]})  # score 0.9948, feed disabled
-    policies.set_category_enabled(bconn, "phishing", False)
-    with bconn:  # a local zone whose name looks generated (www.<zone> scores 0.997)
-        bconn.execute("INSERT INTO zones (name, kind, serial, updated_at) VALUES ('zq8x7c6v5b4n3m2.info', "
-                      "'forward', 1, 0)")
-    names = [DGA, "www.zq8x7c6v5b4n3m2.info", "paypa1-account-verify.top", "google.com"]
-    assert ingest(bconn, [query_line("15:00:00.000", name) for name in names]).ml_listed == 0
-    listed = blocklist(bconn)  # bind mode also starts with the bundled category lists
-    assert DGA not in listed and "www.zq8x7c6v5b4n3m2.info" not in listed and "google.com" not in listed
-    assert listed["paypa1-account-verify.top"] == "phishing"
-
-
-def test_ml_auto_block_follows_the_switch_and_threshold(bconn):
-    policies.set_category_enabled(bconn, "ml", False)
-    assert ingest(bconn, [query_line("15:00:00.000", DGA)]).ml_listed == 0
-    policies.set_category_enabled(bconn, "ml", True)
-    settings.put(bconn, "ml_threshold", 0.99)
-    assert ingest(bconn, [query_line("15:00:01.000", DGA)]).ml_listed == 0
-    settings.put(bconn, "ml_threshold", 0.95)
-    assert ingest(bconn, [query_line("15:00:02.000", DGA), query_line("15:00:02.000", PHISHY)]).ml_listed == 2
-
-
-def test_blocklist_callback_runs_at_most_every_30_seconds(bconn, bind_config):
-    calls, clock = [], FakeClock()
-    log_file = bind_config.bind.log_file
-    ingestor = BindLogIngestor(bind_config.db_path, log_file, on_blocklist_change=lambda: calls.append(clock.now),
-                               clock=clock)
-    write(log_file, [query_line("15:00:00.000", DGA)])
-    ingestor.poll(bconn)
-    clock.now += 10
-    write(log_file, [query_line("15:00:10.000", PHISHY)], mode="a")
-    ingestor.poll(bconn)
-    clock.now += 19
-    ingestor.poll(bconn)
-    assert calls == [1000.0]
-    clock.now += 2  # 31 s after the first call: the pending change is published without new log lines
-    ingestor.poll(bconn)
-    clock.now += 60
-    ingestor.poll(bconn)
-    assert calls == [1000.0, 1031.0]
-
-
-def test_failing_callback_is_logged_and_retried(bconn, bind_config, caplog):
-    attempts, clock = [], FakeClock()
-
-    def flaky() -> None:
-        attempts.append(clock.now)
-        if len(attempts) == 1:
-            raise RuntimeError("rndc: connection refused")
-
-    log_file = bind_config.bind.log_file
-    write(log_file, [query_line("15:00:00.000", DGA)])
-    ingestor = BindLogIngestor(bind_config.db_path, log_file, on_blocklist_change=flaky, clock=clock)
+    ingestor = BindLogIngestor(bind_config.db_path, bind_config.bind.log_file, interval=0.01, on_poll=hook)
     with caplog.at_level(logging.ERROR, logger="dnscore.bind.logs"):
-        ingestor.poll(bconn)
-    assert any("rndc: connection refused" in r.getMessage() or r.exc_info for r in caplog.records)
-    clock.now += 5
-    ingestor.poll(bconn)
-    clock.now += 30
-    ingestor.poll(bconn)
-    assert attempts == [1000.0, 1035.0]
+        ingestor.start()
+        deadline = time.monotonic() + 5
+        while len(calls) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        ingestor.stop()
+    assert len(calls) >= 3 and not ingestor.running
+    assert any("Sampling BIND's statistics failed" in record.getMessage() for record in caplog.records)
 
 
 # ---------- the background thread ----------
@@ -486,35 +420,3 @@ def test_no_ingestor_in_demo_mode_or_without_background_jobs(bind_config, mode, 
             if worker is not None:
                 worker.stop()
 
-
-def fake_bind_sync(calls: list, error: Exception | None = None) -> type:
-    class FakeBindSync:
-        def __init__(self, layout) -> None:
-            self.layout = layout
-
-        def publish_rpz(self, conn, cfg, *, now, feeds=True):
-            calls.append((self.layout, cfg, now, conn.execute("SELECT 1").fetchone()[0], feeds))
-            if error is not None:
-                raise error
-            return 1
-
-    return FakeBindSync
-
-
-def test_rpz_publisher_republishes_through_bind_sync(bind_config, bconn, monkeypatch):
-    calls = []
-    monkeypatch.setattr(web, "BindSync", fake_bind_sync(calls))
-    web._rpz_publisher(bind_config)()
-    assert len(calls) == 1
-    layout, cfg, now, probe, feeds = calls[0]
-    assert (layout, cfg, probe) == (bind_config.bind, bind_config, 1)
-    assert abs(now - time.time()) < 60
-    assert feeds is False  # ML detections rewrite only the small rules zone, never the large feeds zone
-
-
-def test_rpz_publisher_failures_reach_the_ingestor_for_a_retry(bind_config, bconn, monkeypatch):
-    calls = []
-    monkeypatch.setattr(web, "BindSync", fake_bind_sync(calls, RuntimeError("checkzone failed")))
-    with pytest.raises(RuntimeError, match="checkzone failed"):
-        web._rpz_publisher(bind_config)()
-    assert len(calls) == 1

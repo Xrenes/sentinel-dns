@@ -38,7 +38,7 @@ class BindLayout:
     server: str = "127.0.0.1"
     port: int = 53
     stats_url: str = "http://127.0.0.1:8053/json/v1"
-    rpz_zone: str = "rpz.local"  # administrator rules and ML detections (small, changes often)
+    rpz_zone: str = "rpz.local"  # administrator rules (small, changes often)
     rpz_feeds_zone: str = "rpz-feeds.local"  # downloaded threat feeds (large, changes on a feed sync)
     rndc: str = "rndc"
     rndc_conf: Path | None = None

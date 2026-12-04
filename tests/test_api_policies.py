@@ -1,4 +1,4 @@
-"""Blocklist categories, custom rules, ML settings and feed sync."""
+"""Blocklist categories, custom rules and feed sync."""
 import dns.flags
 import dns.message
 import dns.rrset
@@ -19,7 +19,6 @@ def test_policies_overview(admin):
     data = admin.get("/api/policies").get_json()["data"]
     assert [c["key"] for c in data["categories"]][:3] == ["advertising", "tracking", "social"]
     assert any(r["domain"] == "googletagmanager.com" and r["action"] == "allow" for r in data["rules"])
-    assert data["ml"] == {"threshold": 0.85, "auto_block": True, "model": "heuristic-v0"}
 
 
 def test_disabling_a_category_stops_blocking(admin, app):
@@ -70,14 +69,6 @@ def test_delete_rule(admin):
     rule = admin.post("/api/policies/rules", json={"domain": "gone.example.com", "action": "allow"}).get_json()["data"]
     assert admin.delete(f"/api/policies/rules/{rule['id']}").status_code == 200
     assert admin.delete(f"/api/policies/rules/{rule['id']}").status_code == 404
-
-
-def test_ml_settings(admin):
-    saved = admin.put("/api/policies/ml", json={"threshold": 0.9, "auto_block": False})
-    assert saved.status_code == 200
-    assert saved.get_json()["data"] == {"threshold": 0.9, "auto_block": False, "model": "heuristic-v0"}
-    assert admin.put("/api/policies/ml", json={"threshold": 1.5, "auto_block": True}).status_code == 422
-    assert admin.put("/api/policies/ml", json={"threshold": 0.9, "auto_block": "no"}).status_code == 422
 
 
 def test_sync_feeds_updates_timestamps(admin):

@@ -2,7 +2,7 @@
 
 CSE 324 lab project #4 · Team $# · section 66_B1 · 7 weeks (5 Nov – 23 Dec 2026) · **now in week 4**
 
-A DNS server for a lab network with a DNS firewall, an ML detector and a web dashboard.
+A DNS server for a lab network with DNSSEC, a DNS firewall and a web dashboard.
 **BIND 9 answers the queries; Sentinel manages it.** Zones, firewall rules and query history live in
 SQLite, and every change is written to BIND's configuration, zone files and response-policy zone (RPZ),
 checked with `named-checkzone` / `named-checkconf` and applied with `rndc`.
@@ -20,7 +20,7 @@ clickable copy of the dashboard with sample data.
 | W3 | 19–25 Nov | DNSSEC & threat feeds; records page | ✅ Done |
 | W4 | 26 Nov–2 Dec | Firewall & management: validation, rate limiting, allow/block rules, policies page, `dnsctl` | 🔄 Current week — done, plus per-device blocking |
 | W5 | 3–9 Dec | All features complete: integration on the VM, AppArmor, HTTPS, login security, users & roles | 🔄 Code done; VM to be rebuilt for integration |
-| W6 | 10–16 Dec | Testing & measurement | 🔄 468 automated tests pass (97% coverage); fresh VM measurements pending |
+| W6 | 10–16 Dec | Testing & measurement | 🔄 476 automated tests pass (97% coverage); fresh VM measurements pending |
 | W7 | 17–23 Dec | Final report, demo & submission | ⬜ Planned |
 
 Legend: ✅ done · 🔄 in progress · ⬜ planned
@@ -105,11 +105,11 @@ Legend: ✅ done · 🔄 in progress · ⬜ planned
 | Page | What it does |
 |------|--------------|
 | **Dashboard** | Live stat cards (queries, threats blocked, allow rate, latency, cache hit), recent threats with severity, top blocked categories, system status, 24 h traffic chart |
-| **Policies** | Block a site for every device or for **one device only** (by IP or subnet); turn blocklist categories on/off, download the real threat feeds (StevenBlack, Phishing Army, URLhaus, EasyPrivacy, NoCoin; refreshed every 6 h on the server), custom allow/block rules, ML threshold + auto-block |
+| **Policies** | Block a site for every device or for **one device only** (by IP or subnet); turn blocklist categories on/off, download the real threat feeds (StevenBlack, Phishing Army, URLhaus, EasyPrivacy, NoCoin; refreshed every 6 h on the server), custom allow/block rules |
 | **Analytics** | 24 h / 7 d traffic, record types, blocks by category, detection sources, latency & cache, top domains/clients |
 | **Threats** | Searchable, filterable, paginated log of blocked queries with live refresh and one-click *Unblock* |
 | **Domains** | Manage `lab.local` and its reverse zone: add/edit/delete A, AAAA, CNAME, MX, TXT, NS, PTR; view the generated BIND zone file |
-| **Query Tester** | Resolve any name and see the answer, RCODE, who answered (local zone / RPZ / upstream), DNSSEC flag and ML risk |
+| **Query Tester** | Resolve any name and see the answer, RCODE, who answered (local zone / RPZ / upstream) and DNSSEC flag |
 | **Users** | Accounts with admin / viewer roles, password change, login activity, audit trail |
 | **Settings** | Forwarders, recursion ACL, log retention, client-IP anonymisation, rate limiting, DNSSEC status and DS record |
 
@@ -202,7 +202,7 @@ sudo .venv/bin/python -m pytest -m bind tests/integration   # Linux + BIND 9: li
 ```
 dnscore/            shared core used by the dashboard and dnsctl
   validators.py     input validation (domains, IPs, records)   zonefile.py   BIND zone-file renderer
-  policy.py         device → allow → block → feed → ML engine  ml.py         heuristic-v0 risk model
+  policy.py         device → allow → block → feed engine
   bind/             BIND 9: render config + RPZ, check/swap/rndc, DNSSEC state, query-log ingestion, stats
   repositories/     SQLite data access (incl. sessions)        services/     changes, resolver, status, bootstrap
   demo/             realistic traffic simulator                schema.sql    database schema

@@ -2,6 +2,7 @@
 import { $, $$, api, countUp, debounce, fmt, html, icon, isAdmin, poll, sevBadge } from '../core.js';
 import { confirmDialog, toast } from '../ui.js';
 import { initShell, markUpdated } from '../shell.js';
+import { openDetails } from '../details.js';
 
 const PER_PAGE = 25;
 const LIVE_MS = 5000;
@@ -15,6 +16,7 @@ let pages = 1;
 let live = true;
 let stopLive = null;
 let requestSeq = 0;  // discard responses to superseded filters/pages
+const shown = new Map();  // row id -> threat, for the details window
 
 function query() {
   const params = new URLSearchParams();
@@ -24,21 +26,15 @@ function query() {
   return params.toString();
 }
 
-function scoreCell(confidence) {
-  if (confidence === null || confidence === undefined) return html`<span class="cell-dim">—</span>`;
-  return html`<span class="score"><span class="score-bar"><span style="width:${Math.round(confidence * 100)}%"></span></span>${confidence.toFixed(2)}</span>`;
-}
-
 function row(threat, fresh) {
   return html`
-    <tr class="${fresh ? 'row-enter' : ''}" data-id="${threat.id}">
+    <tr class="row-click${fresh ? ' row-enter' : ''}" data-id="${threat.id}" title="Click for details">
       <td class="cell-dim" title="${new Date(threat.ts * 1000).toLocaleString('en-US')}">${fmt.dateTime(threat.ts)}</td>
       <td>${threat.client_ip}</td>
       <td class="cell-strong cell-wrap" title="${threat.domain}">${threat.domain}</td>
       <td><span style="color:${threat.category.color}">${threat.category.name}</span></td>
       <td class="cell-dim">${threat.source_label}</td>
       <td>${sevBadge(threat.severity)}</td>
-      <td>${scoreCell(threat.confidence)}</td>
       <td class="actions">${isAdmin ? html`
         <button class="btn btn-ghost" type="button" data-unblock="${threat.domain}">${icon('shield-off')}<span>Unblock</span></button>` : ''}</td>
     </tr>`;
@@ -63,10 +59,12 @@ async function load({ quiet = false } = {}) {
   const seq = ++requestSeq;
   const { data, meta } = await api(`/api/threats?${query()}`);
   if (seq !== requestSeq) return;
+  shown.clear();
+  data.forEach((t) => shown.set(String(t.id), t));
   const known = new Set($$('tr[data-id]', body).map((tr) => tr.dataset.id));
   body.innerHTML = data.length
     ? html`${data.map((t) => row(t, quiet && known.size > 0 && !known.has(String(t.id))))}`
-    : html`<tr><td colspan="8"><div class="empty-state">${icon('shield-check', 'empty-icon')}<p>No blocked queries match these filters.</p></div></td></tr>`;
+    : html`<tr><td colspan="7"><div class="empty-state">${icon('shield-check', 'empty-icon')}<p>No blocked queries match these filters.</p></div></td></tr>`;
   renderSeverity(meta.severity_counts);
   renderPager(meta);
   markUpdated();
@@ -123,9 +121,33 @@ $('#next-page').addEventListener('click', () => {
   }
 });
 
+function showDetails(t) {
+  openDetails({
+    title: t.domain,
+    domain: t.domain,
+    incoming: [
+      ['Time', new Date(t.ts * 1000).toLocaleString('en-US')],
+      ['Device (client IP)', t.client_ip],
+      ['Asked for', t.domain],
+      ['Record type', t.qtype],
+    ],
+    outgoing: [
+      ['Result', html`<span class="tone-red">BLOCKED</span>`],
+      ['Answer sent', 'NXDOMAIN (name does not exist), from the response policy zone'],
+      ['Category', html`<span style="color:${t.category.color}">${t.category.name}</span>`],
+      ['Blocked by', t.source_label],
+      ['Severity', sevBadge(t.severity)],
+    ],
+  });
+}
+
 body.addEventListener('click', async (event) => {
   const button = event.target.closest('[data-unblock]');
-  if (!button) return;
+  if (!button) {
+    const tr = event.target.closest('tr[data-id]');
+    if (tr && shown.has(tr.dataset.id)) showDetails(shown.get(tr.dataset.id));
+    return;
+  }
   const domain = button.dataset.unblock;
   const confirmed = await confirmDialog({
     title: 'Unblock domain',

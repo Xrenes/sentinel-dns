@@ -1,4 +1,4 @@
-"""Bind-mode honesty, query-tester limits, ML switch, rule replacement, secrets, the run guard,
+"""Bind-mode honesty, query-tester limits, rule replacement, secrets, the run guard,
 waitress limits, reverse-proxy client addresses and malformed input."""
 import dataclasses
 import os
@@ -19,13 +19,10 @@ from dnscore.bind.ops import BindError
 from dnscore.config import Config, load_config, write_private_file
 from dnscore.passwords import INITIAL_PASSWORD_FILE
 from dnscore.repositories import policies, settings, users
-from dnscore.services.bootstrap import bootstrap
-from dnscore.timeutil import now_ts
 from web import create_app
 from web.security import RateLimiter
 from web.state import get_db
 
-DGA = "xk2j9q7vbn4zt.biz"
 
 
 def fake_transport(query, server, timeout):
@@ -96,7 +93,6 @@ def test_bind_mode_applies_every_change_through_bind(bind_app, bind_admin):
         ("put", f"/api/records/{record_id}", {**record, "value": "192.168.56.8"}),
         ("delete", f"/api/records/{record_id}", None),
         ("patch", "/api/policies/categories/social", {"enabled": False}),
-        ("put", "/api/policies/ml", {"threshold": 0.9, "auto_block": True}),
         ("put", "/api/settings", {"forwarders": ["9.9.9.9"], "acl": ["10.0.0.0/8"], "retention_days": 7,
                                   "rrl_rps": 20, "anonymize_clients": False}),
         ("post", "/api/policies/sync", None),
@@ -110,7 +106,7 @@ def test_bind_mode_applies_every_change_through_bind(bind_app, bind_admin):
     assert bind_admin.delete(f"/api/policies/rules/{rule.get_json()['data']['id']}").status_code == 200
     assert bind_app.extensions["sentinel"].bind.events == [
         "check lab.local", "zone lab.local", "check lab.local", "zone lab.local", "check lab.local",
-        "zone lab.local", "rpz", "rpz", "config", "rpz", "sign lab.local", "rpz", "rpz",
+        "zone lab.local", "rpz", "config", "rpz", "sign lab.local", "rpz", "rpz",
     ]
 
 
@@ -154,13 +150,11 @@ def test_bind_mode_asks_bind_instead_of_inventing_answers(bind_app, bind_admin):
     with bind_app.app_context():  # bind mode starts with no sample names: store a downloaded feed entry
         policies.replace_category_list(get_db(), "phishing", ["phishing-bank.net"], now=1)
     local = bind_admin.post("/api/query", json={"domain": "www.lab.local"}).get_json()["data"]
-    flagged = bind_admin.post("/api/query", json={"domain": DGA}).get_json()["data"]
+    unlisted = bind_admin.post("/api/query", json={"domain": "google.com"}).get_json()["data"]
     listed = bind_admin.post("/api/query", json={"domain": "phishing-bank.net"}).get_json()["data"]
     assert [server for _, server in asked] == ["127.0.0.1"] * 3
-    assert local["served_by"] == flagged["served_by"] == "bind"
-    # a fresh ML detection reaches BIND's response-policy zone only after the log ingestor has seen it
-    assert flagged["status"] == "resolved"
-    assert flagged["policy"]["action"] == "blocked" and flagged["policy"]["enforced"] is False
+    assert local["served_by"] == unlisted["served_by"] == "bind"
+    assert unlisted["policy"]["action"] == "allowed"
     assert listed["policy"]["source"] == "feed" and listed["policy"]["enforced"] is True
     with bind_app.app_context():
         assert get_db().execute("SELECT COUNT(*) FROM query_log").fetchone()[0] == 0
@@ -172,14 +166,6 @@ def test_help_and_settings_describe_the_bind_integration_that_exists(admin):
         assert "once the BIND integration is active" not in text
     assert "Planned" not in pages["/help"] and "read-only mode" not in pages["/help"]
     assert "dnsctl stats --today" not in pages["/help"] and "rndc" in pages["/help"]
-
-
-@pytest.mark.parametrize("legacy, enabled", [(False, False), (True, True)])
-def test_legacy_ml_auto_block_setting_is_migrated(conn, config, legacy, enabled):
-    settings.put(conn, "ml_auto_block", legacy)
-    bootstrap(conn, config, now=now_ts())
-    assert settings.get(conn, "ml_auto_block") is None
-    assert ("ml" in policies.load_snapshot(conn).enabled) is enabled
 
 
 def test_query_tester_is_rate_limited(app, admin):
@@ -207,18 +193,6 @@ def test_only_admin_queries_reach_the_log(viewer, admin, conn):
 def test_viewers_do_not_get_host_details(viewer, admin):
     assert "python" not in viewer.get("/api/system").get_json()["data"]
     assert "python" in admin.get("/api/system").get_json()["data"]
-
-
-def test_ml_category_is_the_single_auto_block_switch(app, admin):
-    app.config["DNS_TRANSPORT"] = fake_transport
-    assert admin.post("/api/query", json={"domain": DGA}).get_json()["data"]["status"] == "blocked"
-    saved = admin.put("/api/policies/ml", json={"threshold": 0.85, "auto_block": False}).get_json()["data"]
-    assert saved["auto_block"] is False
-    overview = admin.get("/api/policies").get_json()["data"]
-    assert next(c for c in overview["categories"] if c["key"] == "ml")["enabled"] is False
-    assert admin.post("/api/query", json={"domain": DGA}).get_json()["data"]["status"] == "resolved"
-    assert admin.patch("/api/policies/categories/ml", json={"enabled": True}).status_code == 200
-    assert admin.get("/api/policies").get_json()["data"]["ml"]["auto_block"] is True
 
 
 def test_rule_can_be_replaced_atomically(admin):

@@ -11,13 +11,12 @@ from collections.abc import Callable
 
 import dns.dnssec
 import dns.exception
-import dns.flags
 import dns.message
 import dns.name
-import dns.query
 import dns.rdatatype
 
 from ..config import BindLayout
+from . import client
 
 Exchange = Callable[[dns.message.Message, str, int, float], dns.message.Message]
 TIMEOUT = 2.0
@@ -30,10 +29,8 @@ _lock = threading.Lock()
 
 
 def udp_exchange(query: dns.message.Message, server: str, port: int, timeout: float) -> dns.message.Message:
-    response = dns.query.udp(query, server, port=port, timeout=timeout)
-    if response.flags & dns.flags.TC:  # truncated: retry over TCP
-        return dns.query.tcp(query, server, port=port, timeout=timeout)
-    return response
+    """From Sentinel's own address, so these checks are not counted as client traffic (bind/client.py)."""
+    return client.exchange(query, server, port=port, timeout=timeout)
 
 
 def _records(response: dns.message.Message, rdtype: dns.rdatatype.RdataType) -> list:

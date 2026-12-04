@@ -1,30 +1,29 @@
-/* Policies: blocklist categories, custom allow/block rules and ML detector settings. */
-import { $, $$, api, countUp, fmt, html, icon, isAdmin, sevBadge, timeAgo } from '../core.js';
-import { applyRole, clearFieldErrors, confirmDialog, showFieldErrors, toast, withBusy } from '../ui.js';
+/* Policies: blocklist categories, custom allow/block rules (for everyone or one device). */
+import { $, $$, api, countUp, ctx, debounce, fmt, html, icon, isAdmin, sevBadge, timeAgo } from '../core.js';
+import { applyRole, clearFieldErrors, confirmDialog, openModal, showFieldErrors, toast, withBusy } from '../ui.js';
 import { initShell, markUpdated } from '../shell.js';
 
 initShell();
 applyRole(isAdmin);
+const isBind = !ctx.demo;  // bind mode: changes go to the real BIND server
 
 const MIN_SPIN_MS = 900;
 let categories = [];
 let rules = [];
-let ml = null;
+let deviceRules = [];
 
 const categoryByKey = (key) => categories.find((c) => c.key === key);
 
 function renderKpis() {
   const enabled = categories.filter((c) => c.enabled);
-  const blockRules = rules.filter((r) => r.action === 'block').length;
+  const blockRules = rules.filter((r) => r.action === 'block').length + deviceRules.length;
+  const total = rules.length + deviceRules.length;
   countUp($('#kpi-active'), enabled.length);
   countUp($('#kpi-domains'), enabled.reduce((sum, c) => sum + c.domain_count, 0));
-  countUp($('#kpi-rules'), rules.length);
+  countUp($('#kpi-rules'), total);
+  countUp($('#kpi-devices'), new Set(deviceRules.map((r) => r.client)).size);
   $('#kpi-active-sub').textContent = `of ${categories.length} categories`;
-  $('#kpi-rules-sub').textContent = `${blockRules} block · ${rules.length - blockRules} allow`;
-  if (ml) {
-    $('#kpi-ml').textContent = ml.threshold.toFixed(2);
-    $('#kpi-ml-sub').textContent = ml.auto_block ? 'auto-block on' : 'monitor only';
-  }
+  $('#kpi-rules-sub').textContent = `${blockRules} block · ${total - blockRules} allow`;
 }
 
 function categoryCard(category, index) {
@@ -43,6 +42,7 @@ function categoryCard(category, index) {
         <div><div class="cat-count" data-count>${fmt.int(category.domain_count)}</div><span class="muted-note">domains</span></div>
         <div class="cat-feed">${sevBadge(category.severity)}<div>${category.feed}</div></div>
       </div>
+      <button class="btn btn-ghost cat-view" type="button" data-view="${category.key}">${icon('list', 'icon-sm')}<span>View list</span></button>
     </article>`;
 }
 
@@ -66,47 +66,29 @@ function updateCategoryCounts() {
   renderSyncNote();
 }
 
+const ruleKey = (rule) => `${rule.client ? 'device' : 'all'}:${rule.id}`;
+
 function ruleRow(rule) {
   const category = categoryByKey(rule.category);
+  const action = rule.action || 'block';
   return html`
-    <tr class="fade-in" data-id="${rule.id}">
+    <tr class="fade-in" data-id="${ruleKey(rule)}">
       <td class="cell-strong">${rule.domain}</td>
-      <td><span class="badge ${rule.action === 'block' ? 'badge-red' : 'badge-green'}">${rule.action.toUpperCase()}</span></td>
+      <td><span class="badge ${action === 'block' ? 'badge-red' : 'badge-green'}">${action.toUpperCase()}</span></td>
+      <td class="${rule.client ? 'cell-strong' : 'cell-dim'}">${rule.client || 'All devices'}</td>
       <td><span style="color:${category?.color || '#d1d5db'}">${category?.name || rule.category}</span></td>
       <td class="cell-dim cell-wrap" title="${rule.note}">${rule.note || '—'}</td>
       <td class="cell-dim" title="${fmt.dateTime(rule.created_at)} by ${rule.created_by}">${timeAgo(rule.created_at)}</td>
       <td class="actions">${isAdmin ? html`
-        <button class="icon-btn danger" type="button" data-delete="${rule.id}" aria-label="Delete rule for ${rule.domain}">${icon('trash-2', 'icon-sm')}</button>` : ''}</td>
+        <button class="icon-btn danger" type="button" data-delete="${ruleKey(rule)}" aria-label="Delete rule for ${rule.domain}">${icon('trash-2', 'icon-sm')}</button>` : ''}</td>
     </tr>`;
 }
 
 function renderRules() {
-  $('#rules-body').innerHTML = rules.length
-    ? html`${rules.map(ruleRow)}`
-    : html`<tr><td colspan="6" class="empty">No custom rules yet.</td></tr>`;
-}
-
-function paintThreshold() {
-  const input = $('#ml-threshold');
-  const value = Number(input.value);
-  $('#ml-threshold-value').textContent = value.toFixed(2);
-  input.style.setProperty('--fill', `${((value - 0.5) / 0.49) * 100}%`);
-}
-
-function renderMl() {
-  $('#ml-model').textContent = ml.model;
-  $('#ml-threshold').value = ml.threshold;
-  $('#ml-auto').checked = ml.auto_block;
-  $('#ml-dot').className = `dot ${ml.auto_block ? 'dot-green' : 'dot-amber'} pulse`;
-  paintThreshold();
-}
-
-function syncCategoryCard(key) {
-  const category = categoryByKey(key);
-  const input = $(`[data-toggle="${key}"]`);
-  if (!category || !input) return;
-  input.checked = category.enabled;
-  input.closest('.cat-card').classList.toggle('is-off', !category.enabled);
+  const all = [...deviceRules, ...rules];
+  $('#rules-body').innerHTML = all.length
+    ? html`${all.map(ruleRow)}`
+    : html`<tr><td colspan="7" class="empty">No custom rules yet.</td></tr>`;
 }
 
 $('#cat-grid').addEventListener('change', async (event) => {
@@ -115,21 +97,80 @@ $('#cat-grid').addEventListener('change', async (event) => {
   const { toggle: key } = input.dataset;
   const enabled = input.checked;
   const card = input.closest('.cat-card');
+  // a feed category rewrites BIND's feeds zone (hundreds of thousands of names): several seconds, so the
+  // switch waits for the answer instead of taking a second click
+  const feed = key !== 'other';
   card.classList.toggle('is-off', !enabled);
+  input.disabled = true;
   try {
     const { data } = await api(`/api/policies/categories/${encodeURIComponent(key)}`, { method: 'PATCH', body: { enabled } });
     categories = categories.map((c) => (c.key === key ? data : c));
-    if (key === 'ml' && ml) {  // the ML category switch is also the detector's auto-block switch
-      ml = { ...ml, auto_block: data.enabled };
-      renderMl();
-    }
     renderKpis();
-    toast(`${data.name} ${enabled ? 'enabled' : 'disabled'}`, 'success');
+    const when = feed && isBind ? ' · every device within about a minute, while BIND reloads the list' : '';
+    toast(`${data.name} ${enabled ? 'enabled' : 'disabled'}${when}`, 'success', feed && isBind ? 7000 : 4000);
   } catch (error) {
     input.checked = !enabled;
     card.classList.toggle('is-off', enabled);
     toast(error.message, 'error');
+  } finally {
+    input.disabled = !isAdmin;
   }
+});
+
+const PAGE = 100;
+
+function openDomainList(key) {
+  const category = categoryByKey(key);
+  if (!category) return;
+  let search = '';
+  let offset = 0;
+  let request = 0;
+  openModal({
+    title: `${category.name} · blocked domains`,
+    wide: true,
+    body: html`
+      <span class="input-icon">${icon('search')}<input class="input" id="dl-search" placeholder="Search, e.g. google or .xyz" maxlength="253" autocomplete="off" autofocus></span>
+      <div class="muted-note" id="dl-summary">Loading…</div>
+      <div class="table-wrap dl-wrap"><table class="table"><tbody id="dl-body"></tbody></table></div>
+      <div class="dl-pager">
+        <button class="btn btn-ghost" type="button" id="dl-prev">${icon('chevron-left', 'icon-sm')}<span>Previous</span></button>
+        <button class="btn btn-ghost" type="button" id="dl-next"><span>Next</span>${icon('chevron-right', 'icon-sm')}</button>
+      </div>`,
+    actions: [{ label: 'Close', variant: 'ghost' }],
+  });
+
+  async function load() {
+    const mine = ++request;
+    const params = new URLSearchParams({ q: search, offset, limit: PAGE });
+    try {
+      const { data } = await api(`/api/policies/categories/${encodeURIComponent(key)}/domains?${params}`);
+      if (mine !== request || !$('#dl-body')) return;
+      const end = offset + data.domains.length;
+      $('#dl-summary').textContent = data.total
+        ? `${fmt.int(offset + 1)}–${fmt.int(end)} of ${fmt.int(data.total)} domains${search ? ` matching "${search}"` : ''}`
+        : `No domains${search ? ` matching "${search}"` : ''}`;
+      $('#dl-body').innerHTML = html`${data.domains.map((d, i) => html`
+        <tr><td class="cell-dim dl-num">${fmt.int(offset + i + 1)}</td><td class="cell-strong">${d}</td></tr>`)}`;
+      $('#dl-prev').disabled = offset === 0;
+      $('#dl-next').disabled = end >= data.total;
+    } catch (error) {
+      if (mine === request && $('#dl-summary')) $('#dl-summary').textContent = error.message;
+    }
+  }
+
+  $('#dl-search').addEventListener('input', debounce((event) => {
+    search = event.target.value.trim().toLowerCase();
+    offset = 0;
+    load();
+  }, 300));
+  $('#dl-prev').addEventListener('click', () => { offset = Math.max(0, offset - PAGE); load(); });
+  $('#dl-next').addEventListener('click', () => { offset += PAGE; load(); });
+  load();
+}
+
+$('#cat-grid').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-view]');
+  if (button) openDomainList(button.dataset.view);
 });
 
 $('#sync-btn').addEventListener('click', () => {
@@ -159,16 +200,25 @@ $('#rule-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const body = Object.fromEntries(new FormData(form));
+  body.client = (body.client || '').trim();
+  const forDevice = Boolean(body.client);
+  if (forDevice && body.action !== 'block') {
+    showFieldErrors(form, { details: { client: 'Device rules can only block; leave Device empty for an allow rule' } });
+    return;
+  }
+  if (!forDevice) delete body.client;
   withBusy(form.querySelector('[type="submit"]'), async () => {
     try {
-      const { data } = await api('/api/policies/rules', { method: 'POST', body });
-      rules = [data, ...rules];
+      const url = forDevice ? '/api/policies/device-rules' : '/api/policies/rules';
+      const { data } = await api(url, { method: 'POST', body });
+      if (forDevice) deviceRules = [data, ...deviceRules];
+      else rules = [data, ...rules];
       clearFieldErrors(form);
       form.reset();
       $('#rule-category').value = 'other';
       renderRules();
       renderKpis();
-      toast(`Rule added: ${data.action} ${data.domain}`, 'success');
+      toast(`Rule added: ${data.action || 'block'} ${data.domain}${data.client ? ` for ${data.client}` : ''}`, 'success');
     } catch (error) {
       if (!showFieldErrors(form, error)) toast(error.message, 'error');
     }
@@ -178,18 +228,25 @@ $('#rule-form').addEventListener('submit', (event) => {
 $('#rules-body').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-delete]');
   if (!button) return;
-  const rule = rules.find((r) => String(r.id) === button.dataset.delete);
+  const rule = [...deviceRules, ...rules].find((r) => ruleKey(r) === button.dataset.delete);
   if (!rule) return;
+  const action = rule.action || 'block';
+  const scope = rule.client ? html` on <strong>${rule.client}</strong>` : '';
   const confirmed = await confirmDialog({
     title: 'Delete rule',
-    message: html`Remove the <strong>${rule.action}</strong> rule for <strong>${rule.domain}</strong>?`,
+    message: html`Remove the <strong>${action}</strong> rule for <strong>${rule.domain}</strong>${scope}?`,
     confirmLabel: 'Delete',
     danger: true,
   });
   if (!confirmed) return;
   try {
-    await api(`/api/policies/rules/${rule.id}`, { method: 'DELETE' });
-    rules = rules.filter((r) => r.id !== rule.id);
+    if (rule.client) {
+      await api(`/api/policies/device-rules/${rule.id}`, { method: 'DELETE' });
+      deviceRules = deviceRules.filter((r) => r.id !== rule.id);
+    } else {
+      await api(`/api/policies/rules/${rule.id}`, { method: 'DELETE' });
+      rules = rules.filter((r) => r.id !== rule.id);
+    }
     renderRules();
     renderKpis();
     toast(`Rule for ${rule.domain} deleted`, 'success');
@@ -198,28 +255,12 @@ $('#rules-body').addEventListener('click', async (event) => {
   }
 });
 
-$('#ml-threshold').addEventListener('input', paintThreshold);
-$('#ml-save').addEventListener('click', () => withBusy($('#ml-save'), async () => {
-  try {
-    const body = { threshold: Number($('#ml-threshold').value), auto_block: $('#ml-auto').checked };
-    const { data } = await api('/api/policies/ml', { method: 'PUT', body });
-    ml = data;
-    categories = categories.map((c) => (c.key === 'ml' ? { ...c, enabled: data.auto_block } : c));
-    syncCategoryCard('ml');
-    renderMl();
-    renderKpis();
-    toast('ML detector settings saved', 'success');
-  } catch (error) {
-    toast(error.message, 'error');
-  }
-}));
-
 async function load() {
   const { data } = await api('/api/policies');
-  ({ categories, rules, ml } = data);
+  ({ categories, rules } = data);
+  deviceRules = data.device_rules || [];
   renderCategories();
   renderRules();
-  renderMl();
   renderKpis();
   markUpdated();
 }

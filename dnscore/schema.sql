@@ -121,3 +121,13 @@ CREATE TABLE IF NOT EXISTS query_log (
 );
 CREATE INDEX IF NOT EXISTS idx_query_log_ts ON query_log (ts);
 CREATE INDEX IF NOT EXISTS idx_query_log_action_ts ON query_log (action, ts);
+
+-- bind mode: how much named's resolver counters grew since the previous sample (one row per minute with
+-- traffic). Gives the cache hit rate and the estimated response time, which BIND's query log does not carry.
+CREATE TABLE IF NOT EXISTS bind_stats (
+    ts           INTEGER PRIMARY KEY,
+    cache_hits   INTEGER NOT NULL,
+    cache_misses INTEGER NOT NULL,
+    upstream     INTEGER NOT NULL,  -- answers from upstream servers with a measured round trip
+    upstream_ms  REAL    NOT NULL   -- their estimated total round-trip time
+);

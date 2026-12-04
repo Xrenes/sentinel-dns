@@ -19,9 +19,9 @@
     <div class="kpi-sub" id="kpi-rules-sub">0 block · 0 allow</div>
   </article>
   <article class="card kpi reveal" style="--i:3">
-    <div class="kpi-label">{{ icon('brain', 'icon-sm') }}ML Threshold</div>
-    <div class="kpi-value tone-amber" id="kpi-ml">0.00</div>
-    <div class="kpi-sub" id="kpi-ml-sub">auto-block</div>
+    <div class="kpi-label">{{ icon('router', 'icon-sm') }}Devices With Rules</div>
+    <div class="kpi-value tone-amber" id="kpi-devices">0</div>
+    <div class="kpi-sub">blocked for one device only</div>
   </article>
 </section>
 
@@ -79,28 +79,8 @@
   </article>
 
   <article class="panel reveal" style="--i:6">
-    {{ panel_head('ML Detector', 'brain') }}
-    <div class="panel-body ml-panel">
-      <div class="ml-model">
-        <span class="dot dot-green pulse" id="ml-dot"></span>
-        <div>
-          <div class="ml-model-name" id="ml-model">heuristic-v0</div>
-          <div class="muted-note">Lexical model: entropy, length, digits, vowels, keywords and TLD risk.</div>
-        </div>
-      </div>
-      <div class="field">
-        <div class="range-head"><span class="field-label">Block threshold</span><span class="range-value" id="ml-threshold-value">0.85</span></div>
-        <input class="range" type="range" id="ml-threshold" min="0.5" max="0.99" step="0.01" value="0.85" data-admin aria-label="ML block threshold">
-        <div class="range-scale"><span>0.50 · aggressive</span><span>0.99 · cautious</span></div>
-      </div>
-      <label class="switch-row">
-        <span>
-          <span class="switch-title">Auto-block detections</span>
-          <span class="muted-note">Domains above the threshold are answered with NXDOMAIN.</span>
-        </span>
-        <span class="switch"><input type="checkbox" id="ml-auto" data-admin><span class="track"></span><span class="thumb"></span></span>
-      </label>
-      <button class="btn btn-primary" type="button" id="ml-save" data-admin>{{ icon('save') }}<span>Save ML Settings</span></button>
+    {{ panel_head('How a Lookup Is Decided', 'shield') }}
+    <div class="panel-body">
       <div class="order-list">
         <div class="field-label">Decision order</div>
         <ol>
@@ -108,7 +88,6 @@
           <li><span class="badge badge-green">2</span>Allow rules win over everything below</li>
           <li><span class="badge sev-critical">3</span>Custom block rules</li>
           <li><span class="badge sev-high">4</span>Threat-intel feeds (enabled categories)</li>
-          <li><span class="badge sev-medium">5</span>ML detector above threshold</li>
         </ol>
       </div>
     </div>

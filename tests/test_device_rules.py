@@ -58,9 +58,14 @@ def cfg(config, layout):
     return dataclasses.replace(config, mode="bind", bind=layout)
 
 
-def test_without_devices_the_configuration_has_no_views(cfg):
+def test_without_devices_everyone_is_served_by_the_lab_view(cfg):
+    """The lab view exists even without devices, so a device view can come and go without named reloading the
+    shared zones (switching between no views and views left the feeds unenforced for seconds, for everyone)."""
     text = render_zones(cfg)
-    assert "view " not in text and text == render_zones(cfg, [])
+    assert text == render_zones(cfg, []) and text.count("view ") == 1
+    assert f'view "{MAIN_VIEW}" {{\n    match-clients {{ any; }};' in text
+    assert zone_views(text) == {zone: [MAIN_VIEW] for zone in ("lab.local", "56.168.192.in-addr.arpa", "rpz.local",
+                                                                  "rpz-feeds.local")}
 
 
 def test_each_device_gets_a_view_that_checks_its_own_zone_first(cfg, layout):
@@ -97,14 +102,15 @@ def test_device_zone_holds_only_that_devices_rules(conn):
     assert entries.blocked == ("youtube.com",) and entries.allowed == ()
 
 
-def test_adding_a_device_rewrites_views_with_a_full_reload(conn, cfg, layout):
+def test_adding_a_device_adds_its_view_with_a_reconfig(conn, cfg, layout):
     add(conn, KID, "youtube.com")
     runner = FakeRunner()
     assert BindSync(layout, runner).publish_devices(conn, cfg, now=1_700_000_100) == 1
     zone = device_zone(layout, KID)
     assert "youtube.com" in layout.zone_path(zone).read_text(encoding="utf-8")
     assert f'view "{device_view(KID)}"' in (layout.conf_dir / "zones.conf").read_text(encoding="utf-8")
-    assert runner.calls[-1] == ["rndc", "reload"]
+    assert runner.calls[-1] == ["rndc", "reconfig"]  # loads the new view, keeps the loaded lab zones
+    assert ["rndc", "reload"] not in runner.calls
 
 
 def test_another_rule_for_a_known_device_reloads_only_its_zone_in_its_view(conn, cfg, layout):
@@ -138,8 +144,58 @@ def test_removing_the_last_rule_drops_the_view_and_its_zone_file(conn, cfg, layo
     policies.delete_device_rule(conn, rule["id"])
     runner = FakeRunner()
     BindSync(layout, runner).publish_devices(conn, cfg, now=1_700_000_200)
-    assert "view " not in (layout.conf_dir / "zones.conf").read_text(encoding="utf-8")
-    assert not zone_file.exists() and runner.calls[-1] == ["rndc", "reload"]
+    text = (layout.conf_dir / "zones.conf").read_text(encoding="utf-8")
+    assert f'view "{device_view(KID)}"' not in text and f'view "{MAIN_VIEW}"' in text
+    assert not zone_file.exists() and runner.calls[-1] == ["rndc", "reconfig"]
+
+
+def test_configuration_never_names_a_device_zone_without_its_file(conn, cfg, layout):
+    """Seen on the live server: a device rule saved while its zone write failed (overloaded, timed out), then a
+    settings change wrote zones.conf with the device's view - named: 'file not found', rule not enforced."""
+    add(conn, KID, "youtube.com")
+    BindSync(layout, FakeRunner()).publish_devices(conn, cfg, now=1_700_000_100)
+    zone = device_zone(layout, KID)
+    layout.zone_path(zone).unlink()  # the half-done change: rule in the database, no zone file
+    runner = FakeRunner()
+    BindSync(layout, runner).publish_config(conn, cfg)  # e.g. a settings change
+    assert "youtube.com" in layout.zone_path(zone).read_text(encoding="utf-8")
+    assert ["rndc", "reload", zone, "IN", device_view(KID)] in runner.calls  # loaded although the views exist
+
+
+def test_bind_changes_never_interleave(conn, cfg, layout):
+    """Two requests at once (the dashboard has 8 worker threads) publish one after the other, not mixed."""
+    import threading
+    import time
+
+    running, overlaps = [], []
+
+    class SlowRunner(FakeRunner):
+        def __call__(self, args, timeout):
+            if running:
+                overlaps.append(list(args))
+            running.append(1)
+            time.sleep(0.02)
+            running.pop()
+            return super().__call__(args, timeout)
+
+    policies.create_rule(conn, domain="one.example", action="block", category="other", note="", username="admin",
+                         now=1_700_000_000)
+    sync = BindSync(layout, SlowRunner())
+    from dnscore import db
+    workers = []
+    for offset in range(4):
+        def publish(offset=offset):
+            own = db.connect(cfg.db_path)
+            try:
+                sync.publish_rpz(own, cfg, now=1_700_000_100 + offset, feeds=False, force=True)
+            finally:
+                own.close()
+        workers.append(threading.Thread(target=publish))
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(10)
+    assert overlaps == []
 
 
 def test_full_sync_and_check_include_device_zones(conn, cfg, layout):

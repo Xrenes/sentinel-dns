@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 SEVERITIES = ("critical", "high", "medium", "low")
-SOURCE_LABELS = {"feed": "Threat Intel", "policy": "Policy Rule", "ml": "ML Detector"}
+SOURCE_LABELS = {"feed": "Threat Intel", "policy": "Policy Rule"}
 RECORD_TYPES = {
     "forward": ("A", "AAAA", "CNAME", "MX", "TXT", "NS"),
     "reverse": ("PTR", "NS"),
@@ -40,14 +40,12 @@ CATEGORIES: tuple[Category, ...] = (
              "Adult content (lab policy category)", "StevenBlack · porn", 46_551),
     Category("gaming", "Gaming", "#4ade80", "low",
              "Online gaming and gambling (lab policy category)", "StevenBlack · gambling", 4_219),
-    Category("ml", "ML-Detected", "#a78bfa", "high",
-             "Algorithmically generated domains flagged by the ML detector", "Sentinel ML Detector"),
     Category("other", "Other", "#d1d5db", "low",
              "Custom block rules created by administrators", "Custom rules"),
 )
 
 CATEGORY_BY_KEY = {category.key: category for category in CATEGORIES}
-FEED_CATEGORIES = tuple(c.key for c in CATEGORIES if c.key not in ("ml", "other"))
+FEED_CATEGORIES = tuple(c.key for c in CATEGORIES if c.key != "other")
 
 
 def get_category(key: str | None) -> Category:
@@ -58,10 +56,3 @@ def category_view(key: str | None) -> dict[str, str]:
     category = get_category(key)
     return {"key": category.key, "name": category.name, "color": category.color}
 
-
-def ml_severity(confidence: float) -> str:
-    if confidence >= 0.97:
-        return "critical"
-    if confidence >= 0.9:
-        return "high"
-    return "medium"

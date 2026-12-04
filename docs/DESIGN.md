@@ -215,4 +215,4 @@ DNS server/
 - [ ] Final project name
 - [x] VirtualBox VM: Ubuntu 24.04, host-only network 192.168.56.0/24, server 192.168.56.10
 - [ ] Team size and task split
-- [ ] Optional extras (deferred): trained ML model, secondary DNS server, DNS-over-TLS
+- [ ] Optional extras (deferred): secondary DNS server, DNS-over-TLS

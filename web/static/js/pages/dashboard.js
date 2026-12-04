@@ -3,6 +3,7 @@ import { $, $$, animateBars, api, countUp, fmt, html, icon, poll, sevBadge, setT
 import { toast } from '../ui.js';
 import { applyStatus, initShell, markUpdated } from '../shell.js';
 import { setSeries, trafficChart } from '../charts.js';
+import { openDetails } from '../details.js';
 
 const REFRESH_MS = 5000;
 const els = {
@@ -24,6 +25,7 @@ const chart = trafficChart($('#traffic-chart'));
 let firstLoad = true;
 let threatKeys = null;  // null = nothing rendered yet (an empty result must still draw the empty state)
 let failures = 0;
+let threatList = [];
 
 function renderSummary(summary) {
   const duration = firstLoad ? 1500 : 700;
@@ -48,7 +50,7 @@ const threatKey = (threat) => `${threat.domain}|${threat.last_seen}`;
 function threatRow(threat, index, fresh) {
   const classes = ['threat-row', firstLoad ? 'reveal' : '', fresh ? 'flash' : ''].filter(Boolean).join(' ');
   return html`
-    <div class="${classes}" style="--i:${index}" title="${fmt.int(threat.hits)} blocked lookups in the last 24h">
+    <div class="${classes} row-click" style="--i:${index}" data-index="${index}" role="button" tabindex="0" title="${fmt.int(threat.hits)} blocked lookups in the last 24h. Click for details">
       <div class="threat-main">
         <div class="threat-domain">${threat.domain}</div>
         <div class="threat-meta"><span class="cat" style="--cat:${threat.category.color}">${threat.category.name}</span> • ${threat.source_label}</div>
@@ -58,6 +60,7 @@ function threatRow(threat, index, fresh) {
 }
 
 function renderThreats(threats) {
+  threatList = threats;
   const keys = threats.map(threatKey);
   if (threatKeys !== null && keys.join() === threatKeys.join()) return;
   const previous = new Set(threatKeys || []);
@@ -149,3 +152,27 @@ poll(refresh, REFRESH_MS, (error) => {
 setInterval(() => {
   $$('[data-ts]', els.threats).forEach((el) => { el.textContent = timeAgo(Number(el.dataset.ts)); });
 }, 15000);
+
+function showThreat(event) {
+  if (event.type === 'keydown' && event.key !== 'Enter') return;
+  const t = threatList[Number(event.target.closest('[data-index]')?.dataset.index)];
+  if (!t) return;
+  openDetails({
+    title: t.domain,
+    domain: t.domain,
+    incoming: [
+      ['Asked for', t.domain],
+      ['Lookups in the last 24h', fmt.int(t.hits)],
+      ['Last asked', new Date(t.last_seen * 1000).toLocaleString('en-US')],
+    ],
+    outgoing: [
+      ['Result', html`<span class="tone-red">BLOCKED</span>`],
+      ['Answer sent', 'NXDOMAIN (name does not exist), from the response policy zone'],
+      ['Category', html`<span style="color:${t.category.color}">${t.category.name}</span>`],
+      ['Blocked by', t.source_label],
+      ['Severity', sevBadge(t.severity)],
+    ],
+  });
+}
+els.threats.addEventListener('click', showThreat);
+els.threats.addEventListener('keydown', showThreat);

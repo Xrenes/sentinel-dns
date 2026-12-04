@@ -14,10 +14,9 @@ from typing import Protocol
 from .. import feeds
 from ..bind import dnssec
 from ..bind.ops import BindError
-from ..catalog import CATEGORY_BY_KEY
+from ..catalog import CATEGORY_BY_KEY, FEED_CATEGORIES
 from ..config import Config
 from ..errors import ValidationError
-from ..ml import MODEL_NAME
 from ..repositories import audit, policies, records, settings
 from ..validators import (
     RecordInput, normalize_domain, validate_bool, validate_choice, validate_cidr, validate_int, validate_ip,
@@ -26,7 +25,6 @@ from ..validators import (
 from ..zonefile import ZoneMeta, render_zone
 from .bootstrap import DNSSEC_VALIDITY
 
-ML_MIN, ML_MAX = 0.5, 0.99
 MAX_NOTE = 200
 MAX_LIST_ITEMS = 10
 SETTINGS_KEYS = ("forwarders", "acl", "retention_days", "rrl_rps", "anonymize_clients")
@@ -39,7 +37,8 @@ class Publisher(Protocol):
 
     def publish_zone(self, conn: sqlite3.Connection, cfg: Config, zone: str) -> bool: ...
 
-    def publish_rpz(self, conn: sqlite3.Connection, cfg: Config, *, now: int, force: bool = False) -> int: ...
+    def publish_rpz(self, conn: sqlite3.Connection, cfg: Config, *, now: int, force: bool = False,
+                    feeds: bool = True) -> int: ...
 
     def publish_config(self, conn: sqlite3.Connection, cfg: Config) -> bool: ...
 
@@ -125,18 +124,17 @@ def delete_record(ctx: ChangeContext, record_id: int) -> dict:
 
 # --- firewall policy ------------------------------------------------------------------------------
 
-def _publish_rpz(ctx: ChangeContext, *, force: bool = False) -> None:
+def _publish_rpz(ctx: ChangeContext, *, force: bool = False, feeds: bool = False) -> None:
+    """Rewrite the rules zone; feeds=True also the feeds zone (about 500,000 names, tens of seconds).
+
+    Only feed categories and the downloaded lists shape the feeds zone. Custom rules live in the
+    rules zone, which BIND consults first, so changing them never needs the feeds zone rebuilt."""
     if ctx.bind is not None:
-        ctx.bind.publish_rpz(ctx.conn, ctx.cfg, now=ctx.now, force=force)
+        ctx.bind.publish_rpz(ctx.conn, ctx.cfg, now=ctx.now, force=force, feeds=feeds)
 
 
 def category_view(conn: sqlite3.Connection, key: str) -> dict:
     return next(c for c in policies.list_categories(conn) if c["key"] == key)
-
-
-def ml_view(conn: sqlite3.Connection) -> dict:
-    return {"threshold": float(settings.get(conn, "ml_threshold")), "auto_block": category_view(conn, "ml")["enabled"],
-            "model": MODEL_NAME}
 
 
 def create_rule(ctx: ChangeContext, payload: Mapping) -> dict:
@@ -193,20 +191,8 @@ def delete_device_rule(ctx: ChangeContext, rule_id: int) -> dict:
 def set_category(ctx: ChangeContext, key: str, enabled: bool) -> dict:
     policies.set_category_enabled(ctx.conn, key, enabled)
     _audit(ctx, "category.toggle", f"{key} -> {'on' if enabled else 'off'}")
-    _publish_rpz(ctx)
+    _publish_rpz(ctx, feeds=key in FEED_CATEGORIES)  # "other" is in the rules zone
     return category_view(ctx.conn, key)
-
-
-def update_ml(ctx: ChangeContext, payload: Mapping) -> dict:
-    threshold = payload.get("threshold")
-    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not ML_MIN <= threshold <= ML_MAX:
-        raise ValidationError(f"Threshold must be a number between {ML_MIN} and {ML_MAX}", "threshold")
-    auto_block = validate_bool(payload, "auto_block", "Auto-block")
-    settings.put(ctx.conn, "ml_threshold", round(float(threshold), 2))
-    policies.set_category_enabled(ctx.conn, "ml", auto_block)  # the ML category is the auto-block switch
-    _audit(ctx, "ml.update", f"threshold {threshold:.2f}, auto-block {'on' if auto_block else 'off'}")
-    _publish_rpz(ctx)
-    return ml_view(ctx.conn)
 
 
 def sync_feeds(ctx: ChangeContext, rng: random.Random, fetch: feeds.Fetch | None = None) -> dict:
@@ -216,7 +202,7 @@ def sync_feeds(ctx: ChangeContext, rng: random.Random, fetch: feeds.Fetch | None
     else:
         results = feeds.sync(ctx.conn, now=ctx.now, fetch=fetch or feeds.download)
         synced, failed = sum(result.ok for result in results), [result.category for result in results if not result.ok]
-        _publish_rpz(ctx, force=True)
+        _publish_rpz(ctx, force=True, feeds=True)
     _audit(ctx, "feeds.sync", f"{synced} feeds" + (f", failed: {', '.join(failed)}" if failed else ""))
     return {"synced": synced, "failed": failed, "categories": policies.list_categories(ctx.conn)}
 

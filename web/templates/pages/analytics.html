@@ -25,7 +25,7 @@
     <div class="kpi-sub" id="kpi-blocked">0 blocked</div>
   </article>
   <article class="card kpi reveal" style="--i:3">
-    <div class="kpi-label">{{ icon('timer', 'icon-sm') }}Avg Response</div>
+    <div class="kpi-label"{% if not demo_mode %} title="Estimated from BIND's statistics: time spent waiting for upstream servers divided by cache lookups"{% endif %}>{{ icon('timer', 'icon-sm') }}Avg Response{% if not demo_mode %} (est.){% endif %}</div>
     <div class="kpi-value tone-blue" id="kpi-latency">0ms</div>
     <div class="kpi-sub" id="kpi-cache">0% cache hit rate</div>
   </article>

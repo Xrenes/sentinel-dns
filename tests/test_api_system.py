@@ -97,14 +97,6 @@ def test_query_validation(admin):
     assert admin.post("/api/query", json={"domain": "evil.com\n.", "type": "A"}).status_code == 422
 
 
-def test_ml_detection_in_query_result(admin):
-    data = query(admin, "xk2j9q7vbn4zt.biz")
-    assert data["status"] == "blocked"
-    assert data["policy"]["source"] == "ml"
-    assert data["ml"]["score"] >= 0.85
-    assert data["ml"]["reasons"]
-
-
 def test_system_info(admin):
     data = admin.get("/api/system").get_json()["data"]
     assert data["mode"] == "demo"
@@ -115,3 +107,25 @@ def test_viewer_cannot_change_settings(viewer):
     current = viewer.get("/api/settings").get_json()["data"]
     assert viewer.put("/api/settings", json=current).status_code == 403
     assert viewer.post("/api/dnssec/sign").status_code == 403
+
+
+def test_lookup_shows_real_ip_of_a_blocked_name(admin, app):
+    app.config["DNS_TRANSPORT"] = fake_transport
+    data = admin.get("/api/lookup?domain=phishing-bank.net").get_json()["data"]
+    assert {"type": "A", "value": "93.184.216.34", "ttl": 300} in data["addresses"]
+    assert data["policy"]["action"] == "blocked"
+    assert data["server"] == "1.1.1.1"
+
+
+def test_lookup_local_name_uses_the_zone(admin):
+    data = admin.get("/api/lookup?domain=lab.local").get_json()["data"]
+    assert data["server"] == "Local zone"
+    assert data["policy"]["action"] == "allowed"
+
+
+def test_lookup_rejects_bad_name(admin):
+    assert admin.get("/api/lookup?domain=not a name").status_code == 422
+
+
+def test_lookup_needs_login(client):
+    assert client.get("/api/lookup?domain=example.com").status_code == 401

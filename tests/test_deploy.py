@@ -83,6 +83,9 @@ def test_https_proxy_forwards_the_real_client_address():
     assert "return 301 https://" in site and "client_max_body_size 128k" in site
     feeds = site.split("location = /api/policies/sync {")[1].split("}")[0]  # downloading the feeds takes a while
     assert "proxy_read_timeout 300s" in feeds and "X-Forwarded-For $proxy_add_x_forwarded_for" in feeds
+    # a category switch rewrites the ~500,000-name feeds zone: more than the general 30 s (it was a 504)
+    changes = site.split("location ~ ^/api/(policies/|settings$|dnssec/sign$) {")[1].split("}")[0]
+    assert "proxy_read_timeout 300s" in changes and "X-Forwarded-For $proxy_add_x_forwarded_for" in changes
 
 
 def test_measurements_cover_the_design_test_plan():
@@ -103,10 +106,25 @@ def test_shell_scripts_parse(name):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell only")
-def test_vm_setup_script_parses():
-    script = SCRIPTS / "vm" / "setup-vm.ps1"
+@pytest.mark.parametrize("name", ["vm/setup-vm.ps1", "windows/sentinel-dns.ps1"])
+def test_powershell_scripts_parse(name):
+    script = SCRIPTS / name
     command = (f"$e = $null; [System.Management.Automation.Language.Parser]::ParseFile('{script}', [ref]$null, "
                "[ref]$e) | Out-Null; $e.Count")
     result = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True,
                             check=False)
     assert result.stdout.strip() == "0", result.stdout + result.stderr
+
+
+def test_windows_dns_rule_is_only_kept_while_sentinel_answers():
+    script = text(SCRIPTS / "windows" / "sentinel-dns.ps1")
+    # Windows PowerShell 5.1 reads a script without a BOM in the ANSI code page
+    assert script.isascii()
+    # the rule only goes to the real Sentinel: some networks answer every DNS packet themselves
+    assert "-Type SOA" in script and "DNS_ERROR_RCODE_NAME_ERROR" in script
+    # a stopped Sentinel (WSL idle, shutdown, crash) never leaves the PC without DNS
+    guard = script.split("function Invoke-Guard", 1)[1].split("\nfunction ", 1)[0]
+    assert "Test-WslRunning" in guard and "Remove-SentinelRule" in guard.split("finally", 1)[1]
+    assert "New-ScheduledTaskTrigger -AtStartup" in script and "'reset'" in script
+    # the copy that runs with administrator rights lives in a folder only administrators can change
+    assert "/inheritance:r" in script

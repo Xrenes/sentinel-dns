@@ -19,13 +19,13 @@
     <span class="guide-step">03</span>
     {{ icon('shield', 'guide-icon') }}
     <h2>Tune protection</h2>
-    <p>Enable blocklist categories, add allow/block rules and set the ML threshold on <a href="/policies">Policies</a>.</p>
+    <p>Enable blocklist categories, and add allow/block rules on <a href="/policies">Policies</a>.</p>
   </article>
   <article class="card guide-card reveal" style="--i:3">
     <span class="guide-step">04</span>
     {{ icon('scan-search', 'guide-icon') }}
     <h2>Verify answers</h2>
-    <p>Use the <a href="/query">Query Tester</a> to see local answers, policy blocks, DNSSEC flags and ML risk.</p>
+    <p>Use the <a href="/query">Query Tester</a> to see local answers, policy blocks and DNSSEC flags.</p>
   </article>
 </section>
 
@@ -34,9 +34,8 @@
     {{ panel_head('Frequently Asked Questions', 'circle-help') }}
     <div class="panel-body accordion" id="faq">
       {% set faqs = [
-        ('Why was a website blocked?', 'Open Threats, search for the domain and check the Category and Source columns. Threat Intel means a public blocklist, Policy Rule means an administrator rule and ML Detector means the name looked machine-generated. Use Unblock to add an allow rule.'),
+        ('Why was a website blocked?', 'Open Threats, search for the domain and check the Category and Source columns. Threat Intel means a public blocklist and Policy Rule means an administrator rule. Use Unblock to add an allow rule.'),
         ('What does DEMO DATA mean?', 'BIND is not attached (for example when running on Windows), so Sentinel simulates realistic lab traffic. With SENTINEL_MODE=bind on the DNS server, Sentinel manages a real BIND 9: every change is checked with named-checkzone / named-checkconf, written to BIND\'s files and applied with rndc, and the dashboard shows what BIND actually answered.'),
-        ('How does the ML detector work?', 'The heuristic-v0 model scores names using entropy, label length, digit ratio, vowel ratio, consonant runs, suspicious keywords and high-risk TLDs. Domains above the threshold are blocked when auto-block is on.'),
         ('What is DNSSEC and why re-sign?', 'DNSSEC adds signatures (RRSIG) to your records so resolvers can prove answers were not forged. Signatures expire, so the zone must be re-signed regularly; BIND does this automatically with dnssec-policy.'),
         ('Why can only some networks use the server?', 'An open resolver can be abused for amplification attacks. The ACL limits recursion to your lab networks and Response Rate Limiting caps answers per client. Both are set on the Settings page; Sentinel writes them into BIND\'s configuration and applies them with rndc reconfig.'),
         ('Is query logging private?', 'Logs are only visible to signed-in users, are deleted after the retention period and client IPs can be anonymized in Settings.'),

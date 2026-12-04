@@ -11,7 +11,6 @@ from ..repositories import policies, records, settings, users
 from ..validators import RecordInput, validate_record
 
 DNSSEC_VALIDITY = 30 * 86_400
-LEGACY_ML_SWITCH = "ml_auto_block"  # replaced by the "ml" category switch
 LEGACY_SAMPLE_FLAG = "blocklist_seeded"  # set by installs that started bind mode with the sample lists
 REVERSE_HOSTS = (
     ("10", "ns1"), ("20", "www"), ("25", "mail"), ("30", "files"), ("40", "printer"),
@@ -96,22 +95,11 @@ def _drop_sample_lists(conn: sqlite3.Connection) -> None:
     settings.delete(conn, LEGACY_SAMPLE_FLAG)
 
 
-def _migrate_ml_switch(conn: sqlite3.Connection) -> None:
-    """Older databases kept a separate ml_auto_block setting next to the ML category switch."""
-    legacy = settings.get(conn, LEGACY_ML_SWITCH)
-    if legacy is None:
-        return
-    if not legacy:  # keep "monitor only" as the administrator left it
-        policies.set_category_enabled(conn, "ml", False)
-    settings.delete(conn, LEGACY_ML_SWITCH)
-
-
 def bootstrap(conn: sqlite3.Connection, cfg: Config, *, now: int) -> None:
     settings.ensure_defaults(conn, settings.DEFAULTS)
     if cfg.mode == "demo" and settings.get(conn, "dnssec") is None:  # never fabricate keys for real BIND
         settings.put(conn, "dnssec", new_dnssec_state(cfg.zone, now - 3 * 3600))
     policies.ensure_categories(conn, demo=cfg.mode == "demo", now=now)
-    _migrate_ml_switch(conn)
     _ensure_zones(conn, cfg, now)
     if cfg.mode == "demo":
         _seed_demo(conn, now)

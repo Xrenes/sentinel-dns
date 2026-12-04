@@ -18,8 +18,6 @@ QTYPE_WEIGHTS = (
 )
 PTR_SHARE = 0.03
 CACHE_HIT_RATE = 0.88
-DGA_CONSONANTS = "bcdfghjklmnpqrstvwxyz"
-DGA_TLDS = ("biz", "info", "top", "xyz", "online", "click")
 MEMO_LIMIT = 5000
 
 
@@ -90,17 +88,6 @@ def poisson(rng: random.Random, lam: float) -> int:
         count += 1
 
 
-def generate_dga(rng: random.Random) -> str:
-    """A random-looking domain like those produced by malware domain-generation algorithms."""
-    length = rng.randint(12, 16)
-    digit_positions = set(rng.sample(range(length), rng.randint(3, 5)))
-    chars = (
-        rng.choice("0123456789") if index in digit_positions else rng.choice(DGA_CONSONANTS)
-        for index in range(length)
-    )
-    return "".join(chars) + "." + rng.choice(DGA_TLDS)
-
-
 @dataclass(frozen=True)
 class _Pool:
     items: tuple
@@ -159,11 +146,9 @@ class EventFactory:
             return self._popular.pick(self._rng), qtype
         if roll < 0.76:
             return self._internal.pick(self._rng), qtype
-        if roll < 0.975:
-            return self._category_domain(), qtype
-        if roll < 0.985 and self._custom:
+        if 0.975 <= roll < 0.985 and self._custom:
             return self._rng.choice(self._custom), qtype
-        return generate_dga(self._rng), qtype
+        return self._category_domain(), qtype
 
     def _category_domain(self) -> str:
         category = self._categories.pick(self._rng)

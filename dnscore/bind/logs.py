@@ -2,8 +2,7 @@
 
 One log channel receives the "queries" and "rpz" categories (print-time, print-category and
 print-severity yes). A query line becomes an allowed row; the rpz rewrite BIND logs for the same client,
-name and type turns that row into a blocked one. Names the ML detector flags are added to the blocklist,
-so the next lookup is blocked by BIND once the response-policy zone is republished.
+name and type turns that row into a blocked one.
 """
 from __future__ import annotations
 
@@ -19,18 +18,17 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import db
-from ..catalog import get_category, ml_severity
-from ..ml import score_domain
+from ..catalog import get_category
 from ..policy import PolicySnapshot, evaluate
 from ..privacy import anonymize_ip
 from ..repositories import policies, querylog, settings
+from .client import PROBE_SOURCE
 
 logger = logging.getLogger(__name__)
 
 CURSOR_KEY = "bind_log_cursor"
 CHUNK_BYTES = 1 << 20  # at most 1 MiB of log per poll
 MATCH_WINDOW = 5  # seconds between a query line and the rpz rewrite of the same query
-PUBLISH_EVERY = 30  # seconds between response-policy republishes for new ML detections
 LOG_EVERY = 300  # a failing poll repeats its stack trace only every LOG_EVERY failures
 MAX_NAME = 254
 MONTHS = {name: number for number, name in enumerate(
@@ -80,7 +78,7 @@ class IngestResult:
     queries: int = 0
     blocked: int = 0
     skipped: int = 0
-    ml_listed: int = 0
+    own: int = 0  # Sentinel's own probes and Query Tester runs (client.PROBE_SOURCE): not client traffic
 
     def __add__(self, other: IngestResult) -> IngestResult:
         return IngestResult(*(mine + theirs for mine, theirs in zip(astuple(self), astuple(other))))
@@ -149,10 +147,7 @@ def parse_line(line: str) -> QueryLine | RpzRewrite | None:
 
 def _labels(snapshot: PolicySnapshot, name: str, client: str | None = None) -> tuple[str, str, str, float | None]:
     """category, source, severity and confidence of a name BIND blocked (for this client), from Sentinel's policy."""
-    ml = score_domain(name)
-    decision = evaluate(snapshot, name, ml, client)
-    if decision.category == "ml":  # listed by the ML detector (auto-block) or flagged now
-        return "ml", "ml", ml_severity(ml.score), ml.score
+    decision = evaluate(snapshot, name, client)
     if decision.blocked:
         return decision.category, decision.source, decision.severity, None
     return "other", "policy", get_category("other").severity, None
@@ -168,38 +163,28 @@ def _store_block(conn: sqlite3.Connection, event: RpzRewrite, client: str, snaps
                                      category, source, severity, confidence))
 
 
-def _ml_candidate(snapshot: PolicySnapshot, domain: str) -> bool:
-    """A name only the ML detector would block (not local, not allow-listed, not on any list yet)."""
-    if domain in snapshot.blocklist:
-        return False
-    decision = evaluate(snapshot, domain)
-    return decision.blocked and decision.source == "ml"
-
-
 def ingest_lines(conn: sqlite3.Connection, lines: Iterable[str], *, snapshot: PolicySnapshot,
                  anonymize: bool) -> IngestResult:
     """Store a batch of BIND log lines in one transaction; returns what happened."""
-    counts = {"queries": 0, "blocked": 0, "skipped": 0}
-    flagged: dict[str, None] = {}  # ordered set
+    counts = {"queries": 0, "blocked": 0, "skipped": 0, "own": 0}
     with conn:
         for line in lines:
             event = parse_line(line) if line.strip() else None
             if event is None:
                 counts["skipped"] += bool(line.strip())
                 continue
+            if event.client_ip == PROBE_SOURCE:
+                counts["own"] += 1
+                continue
             client = anonymize_ip(event.client_ip) if anonymize else event.client_ip
             if isinstance(event, QueryLine):
                 querylog.add_logged_query(conn, (event.ts, client, event.domain, event.qtype, "allowed", "NOERROR",
                                                  0, 0.0, None, None, None, None))
                 counts["queries"] += 1
-                if event.domain not in flagged and _ml_candidate(snapshot, event.domain):
-                    flagged[event.domain] = None
             elif event.blocks:
                 _store_block(conn, event, client, snapshot)
                 counts["blocked"] += 1
-    if flagged:
-        policies.seed_blocklist(conn, {"ml": list(flagged)})
-    return IngestResult(**counts, ml_listed=len(flagged))
+    return IngestResult(**counts)
 
 
 def _start_offset(cursor: object, size: int, inode: int) -> int:
@@ -216,16 +201,13 @@ class BindLogIngestor:
     """Background thread that follows BIND's query log and stores it (bind mode with background jobs)."""
 
     def __init__(self, db_path: Path, log_file: Path, *, interval: float = 2.0,
-                 on_blocklist_change: Callable[[], None] | None = None, chunk_bytes: int = CHUNK_BYTES,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 chunk_bytes: int = CHUNK_BYTES,
+                 on_poll: Callable[[sqlite3.Connection], object] | None = None) -> None:
         self._db_path = db_path
         self._log_file = log_file
         self._interval = interval
-        self._on_blocklist_change = on_blocklist_change
+        self._on_poll = on_poll  # extra work on the same connection after every poll (BIND statistics sampler)
         self._chunk_bytes = chunk_bytes
-        self._clock = clock
-        self._pending = False
-        self._last_publish: float | None = None
         self._skipping = False  # inside a line longer than a whole chunk
         self._warned_missing = False
         self._failures = 0
@@ -249,7 +231,7 @@ class BindLogIngestor:
             self._thread.join(timeout)
 
     def poll(self, conn: sqlite3.Connection) -> IngestResult:
-        """Read what BIND appended since the last poll, store it and publish ML detections when due."""
+        """Read what BIND appended since the last poll, and store it."""
         lines, cursor = self._read(conn)
         result = IngestResult()
         if lines:
@@ -257,9 +239,6 @@ class BindLogIngestor:
             result = ingest_lines(conn, lines, snapshot=policies.load_snapshot(conn), anonymize=anonymize)
         if cursor is not None:
             settings.put(conn, CURSOR_KEY, cursor)
-        if result.ml_listed:
-            self._pending = True
-        self._publish_if_due()
         return result
 
     def _read(self, conn: sqlite3.Connection) -> tuple[list[str], dict | None]:
@@ -294,20 +273,6 @@ class BindLogIngestor:
             return start, []
         return end + 1, chunk[start:end].decode("utf-8", errors="replace").split("\n")
 
-    def _publish_if_due(self) -> None:
-        if not self._pending or self._on_blocklist_change is None:
-            return
-        now = self._clock()
-        if self._last_publish is not None and now - self._last_publish < PUBLISH_EVERY:
-            return
-        self._last_publish = now
-        try:
-            self._on_blocklist_change()
-        except Exception:  # keep the detections pending and try again later
-            logger.exception("Publishing new ML detections to BIND failed; retrying in %ss", PUBLISH_EVERY)
-            return
-        self._pending = False
-
     def _safe_poll(self, conn: sqlite3.Connection) -> None:
         try:
             self.poll(conn)
@@ -318,11 +283,20 @@ class BindLogIngestor:
             return
         self._failures = 0
 
+    def _safe_hook(self, conn: sqlite3.Connection) -> None:
+        if self._on_poll is None:
+            return
+        try:
+            self._on_poll(conn)
+        except Exception:  # the statistics are optional; never stop following the log for them
+            logger.exception("Sampling BIND's statistics failed; retrying on the next poll")
+
     def _run(self) -> None:
         conn = db.connect(self._db_path)
         try:
             while True:
                 self._safe_poll(conn)
+                self._safe_hook(conn)
                 if self._stop.wait(self._interval):
                     break
         finally:

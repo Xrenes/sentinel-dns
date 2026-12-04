@@ -65,8 +65,11 @@ parent zone, **Re-sign**.
 
 ## 5. Protecting the server itself (1 minute)
 
-* `vm$ dig -b 10.0.2.15 @10.0.2.15 example.org` → `status: REFUSED`: recursion only for the lab ACL
-  (127.0.0.0/8, 192.168.56.0/24), which closes the open-resolver / amplification hole.
+* *Settings → ACL*: recursion is allowed only for private networks (127.0.0.0/8, 10.0.0.0/8,
+  172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10), so any home or office LAN
+  (every Wi-Fi band and subnet) works out of the box while queries from public addresses get
+  `status: REFUSED`, which closes the open-resolver / amplification hole. To show it, remove
+  10.0.0.0/8 from the ACL and run `vm$ dig -b 10.0.2.15 @10.0.2.15 example.org`.
 * *Settings*: ACL, forwarders, response rate limiting. *Users*: admin and viewer roles, audit trail,
   login activity. The dashboard is HTTPS-only with rate-limited logins.
 

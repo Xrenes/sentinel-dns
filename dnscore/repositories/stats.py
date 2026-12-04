@@ -8,6 +8,7 @@ from datetime import tzinfo
 from ..catalog import SOURCE_LABELS, category_view
 from ..db import rows_to_dicts
 from ..timeutil import day_starts, hour_start, local_midnight, to_local
+from . import bindstats
 
 
 def _pct(part: float, whole: float) -> float:
@@ -19,9 +20,19 @@ def _rounded(value: float | None, digits: int, scale: float = 1) -> float | None
     return None if value is None else round(value * scale, digits)
 
 
-# Rows read from BIND's log (measured = 0) carry no latency or cache data.
+# Rows read from BIND's log (measured = 0) carry no latency or cache data. In bind mode the latency and
+# cache figures come from named's own counters (table bind_stats) instead; they win wherever they exist.
 _MEASURED_MS = "AVG(CASE WHEN measured = 1 THEN response_ms END)"
 _MEASURED_CACHE = "AVG(CASE WHEN action = 'allowed' AND measured = 1 THEN cached END)"
+
+
+def _latency_and_cache(conn: sqlite3.Connection, start: int, end: int, measured_ms: float | None,
+                       measured_cache: float | None) -> tuple[float | None, float | None]:
+    """(avg ms, cache ratio 0-1): named's sampled counters when there are any, else the measured rows."""
+    bind_ms, bind_cache = bindstats.window(conn, start, end)
+    if bind_cache is not None:
+        return bind_ms, bind_cache
+    return measured_ms, measured_cache
 
 
 def summary(conn: sqlite3.Connection, now: int, tz: tzinfo | None = None) -> dict:
@@ -41,6 +52,7 @@ def summary(conn: sqlite3.Connection, now: int, tz: tzinfo | None = None) -> dic
     ).fetchone()[0]
     total, blocked = row["total"], row["blocked"]
     allowed = total - blocked
+    avg_ms, cache_rate = _latency_and_cache(conn, today, now, row["avg_ms"], row["cache_rate"])
     return {
         "queries_today": total,
         "queries_yesterday": yesterday,
@@ -49,8 +61,8 @@ def summary(conn: sqlite3.Connection, now: int, tz: tzinfo | None = None) -> dic
         "critical_today": row["critical"],
         "allowed_today": allowed,
         "allow_rate": _pct(allowed, total),
-        "avg_response_ms": _rounded(row["avg_ms"], 2),
-        "cache_hit_rate": _rounded(row["cache_rate"], 1, 100),
+        "avg_response_ms": _rounded(avg_ms, 2),
+        "cache_hit_rate": _rounded(cache_rate, 1, 100),
     }
 
 
@@ -118,10 +130,27 @@ def timeseries(conn: sqlite3.Connection, now: int, range_key: str, tz: tzinfo | 
         (*ends, starts[0], now),
     ).fetchall()
     by_bucket = {row["b"]: row for row in rows}
+    samples = {
+        row["b"]: bindstats.estimates(row["hits"], row["lookups"], row["upstream_ms"])
+        for row in conn.execute(
+            f"SELECT {bucket} AS b, SUM(cache_hits) AS hits, SUM(cache_hits + cache_misses) AS lookups, "
+            "SUM(upstream_ms) AS upstream_ms FROM bind_stats WHERE ts >= ? AND ts <= ? GROUP BY b",
+            (*ends, starts[0], now),
+        )
+    }
 
     def series(pick: Callable[[sqlite3.Row], float | None], empty: float | None = 0) -> list[float | None]:
         return [pick(by_bucket[i]) if i in by_bucket else empty for i in range(len(starts))]
 
+    def latency(index: int) -> tuple[float | None, float | None]:
+        """named's sampled counters for this bucket, else the measured rows; gaps where nothing is known."""
+        sampled = samples.get(index, (None, None))
+        if sampled[1] is not None:
+            return sampled
+        row = by_bucket.get(index)
+        return (row["avg_ms"], row["cache_rate"]) if row is not None else (None, None)
+
+    per_bucket = [latency(i) for i in range(len(starts))]
     label_format = "%a %d" if range_key == "7d" else "%H:00"
     return {
         "labels": [to_local(ts, tz).strftime(label_format) for ts in starts],
@@ -129,8 +158,8 @@ def timeseries(conn: sqlite3.Connection, now: int, range_key: str, tz: tzinfo | 
         "bucket_seconds": 86_400 if range_key == "7d" else 3600,
         "allowed": series(lambda r: r["total"] - r["blocked"]),
         "blocked": series(lambda r: r["blocked"]),
-        "avg_ms": series(lambda r: _rounded(r["avg_ms"], 2), None),  # gaps where nothing was measured
-        "cache_rate": series(lambda r: _rounded(r["cache_rate"], 1, 100), None),
+        "avg_ms": [_rounded(ms, 2) for ms, _cache in per_bucket],
+        "cache_rate": [_rounded(cache, 1, 100) for _ms, cache in per_bucket],
     }
 
 
@@ -143,14 +172,15 @@ def range_kpis(conn: sqlite3.Connection, since: int, now: int) -> dict:
         "FROM query_log WHERE ts >= ? AND ts <= ?",
         (since, now),
     ).fetchone()
+    avg_ms, cache_rate = _latency_and_cache(conn, since, now, row["avg_ms"], row["cache_rate"])
     return {
         "total": row["total"],
         "blocked": row["blocked"],
         "block_rate": _pct(row["blocked"], row["total"]),
-        "avg_ms": _rounded(row["avg_ms"], 2),
+        "avg_ms": _rounded(avg_ms, 2),
         "clients": row["clients"],
         "domains": row["domains"],
-        "cache_rate": _rounded(row["cache_rate"], 1, 100),
+        "cache_rate": _rounded(cache_rate, 1, 100),
     }
 
 

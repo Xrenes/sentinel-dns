@@ -65,6 +65,12 @@ def cards(conn, now, mode="demo", engine_running=None):
     return result, {card["key"]: card for card in result["cards"]}
 
 
+@pytest.fixture(autouse=True)
+def no_statistics_channel(monkeypatch):
+    """Never reach a real named's statistics channel from these tests (a VM or WSL may run one)."""
+    monkeypatch.setattr(status.statschannel, "server_info", lambda url, timeout=1.0: None)
+
+
 @pytest.fixture
 def probe(monkeypatch):
     status.reset_probe_cache()
@@ -72,6 +78,20 @@ def probe(monkeypatch):
     monkeypatch.setattr(status, "probe_bind",
                         lambda zone, timeout=1.0, **_target: answers.append(zone) or answers[0] != "down")
     yield answers
+    status.reset_probe_cache()
+
+
+def test_engine_card_shows_nameds_version_and_uptime(conn, monkeypatch):
+    status.reset_probe_cache()
+    monkeypatch.setattr(status, "probe_bind", lambda zone, timeout=1.0, **_target: True)
+    monkeypatch.setattr(status.statschannel, "server_info",
+                        lambda url, timeout=1.0: status.statschannel.ServerInfo("9.18.39", 1_000 - 7_300))
+    _, by_key = cards(conn, 1_000, mode="bind")
+    assert by_key["engine"]["detail"] == "BIND 9.18.39 (named) · up 2h 1m"
+    status.reset_probe_cache()
+    monkeypatch.setattr(status.statschannel, "server_info", lambda url, timeout=1.0: None)  # channel unavailable
+    _, by_key = cards(conn, 1_000, mode="bind")
+    assert by_key["engine"]["detail"] == "BIND 9 (named) · panel up 1m 0s"
     status.reset_probe_cache()
 
 
@@ -109,13 +129,10 @@ def test_bind_mode_dnssec_card_reads_named(conn, probe, monkeypatch, live, expec
     assert cards(conn, 1_000, mode="bind")[1]["dnssec"]["state"] == expected
 
 
-def test_ml_and_dnssec_card_states(conn):
+def test_dnssec_card_states(conn):
     now = int(time.time())
-    with conn:
-        conn.execute("UPDATE categories SET enabled = 0 WHERE key = 'ml'")
     settings.put(conn, "dnssec", {"enabled": False})
     _, by_key = cards(conn, now)
-    assert by_key["ml"]["state"] == "MONITOR"
     assert by_key["dnssec"]["state"] == "UNSIGNED"
     settings.put(conn, "dnssec", {"enabled": True, "expires_at": now - 1, "ksk_tag": 1})
     assert cards(conn, now)[1]["dnssec"]["state"] == "EXPIRED"
@@ -138,3 +155,11 @@ def test_simulator_thread_starts_and_stops(config, app):
     simulator.start()  # second start is a no-op
     simulator.stop()
     assert not simulator.running
+
+
+def test_default_acl_trusts_every_private_lan():
+    acl = settings.DEFAULTS["acl"]
+    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"):
+        assert network in acl
+    assert "0.0.0.0/0" not in acl and "::/0" not in acl
+

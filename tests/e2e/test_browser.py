@@ -69,7 +69,7 @@ def test_dashboard_shows_live_data(page):
     expect = sync_api.expect
     expect(page.locator("#stat-queries")).not_to_have_text("0")
     expect(page.locator("#threat-list .threat-domain").first).to_be_visible()
-    expect(page.locator(".status-card[data-key]")).to_have_count(4)
+    expect(page.locator(".status-card[data-key]")).to_have_count(3)
     expect(page.locator("#status-text")).to_have_text("ACTIVE")
 
 
@@ -132,3 +132,24 @@ def test_unblock_replaces_custom_block_rule(page, live_server):
     rule = page.locator("#rules-body tr", has_text=domain)
     expect(rule).to_have_count(1)
     expect(rule).to_contain_text("ALLOW")
+
+
+def test_threat_row_opens_details_window(page, live_server):
+    expect = sync_api.expect
+    page.goto(f"{live_server}/threats")
+    page.locator("#threat-body tr[data-id] td").nth(2).click()
+    modal = page.locator(".modal")
+    expect(modal).to_contain_text("In: the lookup")
+    expect(modal).to_contain_text("Out: Sentinel's answer")
+    expect(modal).to_contain_text("Real IP addresses of")
+    expect(page.locator("#details-ips")).not_to_contain_text("Looking up", timeout=10000)
+
+
+def test_category_list_looks_up_ip_addresses(page, live_server):
+    expect = sync_api.expect
+    page.goto(f"{live_server}/policies")
+    page.locator(".cat-card[data-key='phishing'] [data-view]").click()
+    first = page.locator("#dl-body tr[data-domain]").first
+    expect(first).to_be_visible()
+    first.click()
+    expect(first.locator(".dl-ips")).not_to_contain_text("click to look up")

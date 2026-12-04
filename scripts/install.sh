@@ -11,6 +11,7 @@
 #   --ip CIDR        DNS server address on the host-only network (default 192.168.56.10/24)
 #   --iface NAME     host-only interface (default: the interface that does not carry the default route)
 #   --source DIR     project to install (default: the folder above this script)
+#   --no-network     do not configure a static address (WSL or a host without a host-only adapter)
 #   --skip-measure   do not run scripts/measure.sh at the end
 #   --dry-run        print what would change and change nothing
 # Safe to run again: every step checks what is already in place.
@@ -28,6 +29,7 @@ SERVER_CIDR=192.168.56.10/24
 IFACE=""
 DRY_RUN=0
 SKIP_MEASURE=0
+NO_NETWORK=0
 INSTALL_LOG=/var/log/sentinel-install.log
 PACKAGES=(bind9 bind9-utils bind9-dnsutils dnsperf python3-venv nginx openssl rsync curl)
 
@@ -59,9 +61,10 @@ parse_args() {
             --ip) SERVER_CIDR=${2:?--ip needs a value}; shift 2 ;;
             --iface) IFACE=${2:?--iface needs a value}; shift 2 ;;
             --source) SOURCE_DIR=$(cd "${2:?--source needs a value}" && pwd); shift 2 ;;
+            --no-network) NO_NETWORK=1; shift ;;
             --skip-measure) SKIP_MEASURE=1; shift ;;
             --dry-run) DRY_RUN=1; shift ;;
-            -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}"; exit 0 ;;
+            -h|--help) sed -n '2,/^[^#]/{/^#/p}' "${BASH_SOURCE[0]}"; exit 0 ;;
             *) die "Unknown option: $1 (see --help)" ;;
         esac
     done
@@ -108,6 +111,10 @@ detect_iface() {
 configure_network() {
     say "Host-only network address ${SERVER_CIDR}"
     local iface address=${SERVER_CIDR%/*}
+    if [ "$NO_NETWORK" = 1 ]; then
+        note "skipped (--no-network): the server answers on $address"
+        return 0
+    fi
     iface=$(detect_iface || true)
     if [ -z "$iface" ]; then
         [ "$DRY_RUN" = 1 ] && { note "no host-only interface found (dry run continues)"; return 0; }

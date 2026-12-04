@@ -75,6 +75,21 @@ def query_tester():
     return ok(result)
 
 
+@bp.get("/lookup")
+@login_required
+def lookup():
+    """Real IP addresses of a name (asked upstream, past the firewall) and Sentinel's verdict on it."""
+    state, conn = app_state(), get_db()
+    user = require_user()
+    wait = state.limiters.query.hit(f"user:{user.id}")
+    if wait:
+        raise RateLimited(wait, "Too many lookups - wait a moment")
+    forwarders = settings.get(conn, "forwarders") or ["1.1.1.1"]
+    transport = current_app.config.get("DNS_TRANSPORT", resolver.udp_transport)
+    return ok(resolver.lookup_addresses(conn, request.args.get("domain"), upstream=forwarders[0],
+                                        timeout=state.config.upstream_timeout, transport=transport))
+
+
 @bp.get("/system")
 @login_required
 def system_info():

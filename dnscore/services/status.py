@@ -1,4 +1,4 @@
-"""System status cards for the dashboard: DNS engine, ML detector, threat feeds and DNSSEC."""
+"""System status cards for the dashboard: DNS engine, threat feeds and DNSSEC."""
 from __future__ import annotations
 
 import sqlite3
@@ -6,26 +6,26 @@ import threading
 
 import dns.exception
 import dns.message
-import dns.query
 
 from .. import __version__
-from ..bind import dnssec
+from ..bind import client, dnssec, statschannel
 from ..catalog import FEED_CATEGORIES
 from ..config import BindLayout
-from ..ml import MODEL_NAME
 from ..repositories import settings
 from ..timeutil import humanize_duration
 
 FEED_MAX_AGE = 24 * 3600
 PROBE_CACHE_SECONDS = 10
 _probe_cache: dict[str, tuple[float, bool]] = {}
+_info_cache: dict[str, tuple[float, statschannel.ServerInfo | None]] = {}
 _probe_lock = threading.Lock()
 
 
 def probe_bind(zone: str, timeout: float = 1.0, *, server: str = "127.0.0.1", port: int = 53) -> bool:
-    """Any DNS answer from named (even REFUSED) proves it runs - no rndc key or fork needed."""
+    """Any DNS answer from named (even REFUSED) proves it runs - no rndc key or fork needed.
+    Sent from Sentinel's own address so the probe is not counted as client traffic (bind/client.py)."""
     try:
-        dns.query.udp(dns.message.make_query(zone, "SOA"), server, port=port, timeout=timeout)
+        client.exchange(dns.message.make_query(zone, "SOA"), server, port=port, timeout=timeout)
     except (dns.exception.DNSException, OSError):
         return False
     return True
@@ -34,6 +34,19 @@ def probe_bind(zone: str, timeout: float = 1.0, *, server: str = "127.0.0.1", po
 def reset_probe_cache() -> None:
     with _probe_lock:
         _probe_cache.clear()
+        _info_cache.clear()
+
+
+def _named_info(layout: BindLayout, now: float) -> statschannel.ServerInfo | None:
+    """named's version and start time from its statistics channel (cached like the probe)."""
+    with _probe_lock:
+        cached = _info_cache.get(layout.stats_url)
+    if cached is not None and now - cached[0] < PROBE_CACHE_SECONDS:
+        return cached[1]
+    info = statschannel.server_info(layout.stats_url)
+    with _probe_lock:
+        _info_cache[layout.stats_url] = (now, info)
+    return info
 
 
 def _bind_running(layout: BindLayout, zone: str, now: float) -> bool:
@@ -60,17 +73,12 @@ def _engine_card(mode: str, zone: str, started_at: int, now: int, engine_running
             return _card("engine", "DNS ENGINE", "DEGRADED", "amber", "Traffic simulator stopped - see the server log")
         return _card("engine", "DNS ENGINE", "ONLINE", "green", f"Simulated BIND 9 · up {uptime}")
     if _bind_running(layout, zone, now):
+        info = _named_info(layout, now)
+        if info is not None:
+            named_uptime = humanize_duration(max(0, now - info.boot_time))
+            return _card("engine", "DNS ENGINE", "ONLINE", "green", f"BIND {info.version} (named) · up {named_uptime}")
         return _card("engine", "DNS ENGINE", "ONLINE", "green", f"BIND 9 (named) · panel up {uptime}")
     return _card("engine", "DNS ENGINE", "OFFLINE", "red", f"named is not answering on {layout.server}:{layout.port}")
-
-
-def _ml_card(conn: sqlite3.Connection) -> dict:
-    threshold = float(settings.get(conn, "ml_threshold"))
-    row = conn.execute("SELECT enabled FROM categories WHERE key = 'ml'").fetchone()
-    detail = f"{MODEL_NAME} · threshold {threshold:.2f}"
-    if row is not None and row["enabled"]:
-        return _card("ml", "ML DETECTOR", "ACTIVE", "green", detail)
-    return _card("ml", "ML DETECTOR", "MONITOR", "amber", f"{detail} · auto-block off")
 
 
 def _feeds_card(conn: sqlite3.Connection, now: int) -> dict:
@@ -116,7 +124,6 @@ def system_status(conn: sqlite3.Connection, *, mode: str, started_at: int, now: 
                   bind: BindLayout = BindLayout()) -> dict:
     cards = [
         _engine_card(mode, zone, started_at, now, engine_running, bind),
-        _ml_card(conn),
         _feeds_card(conn, now),
         _dnssec_card(conn, mode, now, bind, zone),
     ]

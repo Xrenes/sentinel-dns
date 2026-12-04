@@ -40,7 +40,7 @@
     <div class="stat-top">
       <div>
         <div class="stat-value tone-blue" id="stat-latency">0ms</div>
-        <div class="stat-label">Avg Response Time</div>
+        <div class="stat-label"{% if not demo_mode %} title="Estimated from BIND's statistics: time spent waiting for upstream servers divided by cache lookups"{% endif %}>Avg Response Time{% if not demo_mode %} (est.){% endif %}</div>
       </div>
       {{ icon('database', 'stat-icon icon-blue') }}
     </div>

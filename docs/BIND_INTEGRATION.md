@@ -18,6 +18,13 @@ Status: implemented. Unit tests use a recording fake for the BIND tools; `tests/
   stopped), the new file stays in place (it matches the database and loads when named starts) and the
   error is reported to the caller.
 * `demo` mode never touches BIND (unchanged behaviour).
+* One change at a time: every `BindSync` publish holds a process-wide lock and an `flock` on the
+  configuration folder, so dashboard requests (8 worker threads) and `dnsctl` processes never interleave
+  their writes and rndc commands. Publishing `zones.conf` first writes any device zone file that is missing
+  (a device change that failed half-way), so named is never told to load a file that does not exist.
+* Which zone a change rewrites: custom rules and the `other` switch rewrite only the
+  small rules zone (under a second on the lab server); feed category switches and feed syncs rewrite the
+  feeds zone (~500,000 names: about 5-10 s, then named loads it in the background for up to a minute).
 
 ## 2. Paths and settings (`Config.bind`, a frozen `BindLayout`)
 
@@ -30,7 +37,7 @@ Status: implemented. Unit tests use a recording fake for the BIND tools; `tests/
 | `log_file` | `/var/log/named/queries.log` | `SENTINEL_BIND_LOG` |
 | `server` / `port` | `127.0.0.1` / `53` | `SENTINEL_BIND_SERVER` / `SENTINEL_BIND_PORT` |
 | `stats_url` | `http://127.0.0.1:8053/json/v1` | `SENTINEL_BIND_STATS_URL` |
-| `rpz_zone` | `rpz.local` (rules and ML detections) | `SENTINEL_RPZ_ZONE` |
+| `rpz_zone` | `rpz.local` (administrator rules) | `SENTINEL_RPZ_ZONE` |
 | `rpz_feeds_zone` | `rpz-feeds.local` (downloaded threat feeds) | `SENTINEL_RPZ_FEEDS_ZONE` |
 | `rndc` / `rndc_conf` | `rndc` / none (adds `-c <file>`) | `SENTINEL_RNDC` / `SENTINEL_RNDC_CONF` |
 | `checkzone` / `checkconf` | `named-checkzone` / `named-checkconf` | `SENTINEL_NAMED_CHECKZONE` / `SENTINEL_NAMED_CHECKCONF` |
@@ -45,14 +52,16 @@ Status: implemented. Unit tests use a recording fake for the BIND tools; `tests/
 | `conf_dir/zones.conf` | `dnssec-policy "sentinel"` (separate KSK + ZSK, ECDSAP256SHA256), forward zone (`dnssec-policy "sentinel"; inline-signing yes; key-directory key_dir`), reverse zone, the two RPZ zones (`allow-query { localhost; }`) | `named-checkconf`, `rndc reconfig` |
 | `zone_dir/db.<forward zone>` | rendered by `dnscore.zonefile.render_zone` (serial bumped by every record change) | `named-checkzone`, `rndc reload <zone>` |
 | `zone_dir/db.<reverse zone>` | same | same |
-| `zone_dir/db.rpz.local` (rules zone, consulted first) | SOA/NS + for every blocked name `name CNAME .` and `*.name CNAME .`; for every allow rule `name CNAME rpz-passthru.` and `*.name CNAME rpz-passthru.`. Sources: custom block rules and ML detections (category `ml`, while enabled). Names covered by an allow rule (the name or a parent) and names inside local zones are left out — this reproduces `dnscore.policy.evaluate` | `named-checkzone`, `rndc reload rpz.local` |
+| `zone_dir/db.rpz.local` (rules zone, consulted first) | SOA/NS + for every blocked name `name CNAME .` and `*.name CNAME .`; for every allow rule `name CNAME rpz-passthru.` and `*.name CNAME rpz-passthru.`. Source: custom block rules. Names covered by an allow rule (the name or a parent) and names inside local zones are left out — this reproduces `dnscore.policy.evaluate` | `named-checkzone`, `rndc reload rpz.local` |
 | `zone_dir/db.rpz-feeds.local` (feeds zone) | Same layout; every name of the *enabled* feed categories downloaded by `dnscore/feeds.py` (StevenBlack, EasyPrivacy, URLhaus, Phishing Army, NoCoin; ~340,000 names). Local names and names whose parent is listed are left out; allow rules need no exclusion because the rules zone is consulted first | `named-checkzone` (300 s limit), `rndc reload rpz-feeds.local` |
 
-| `zone_dir/db.dev-<hash>.rpz.local` (one per device) | Block rules for one device or subnet (`device_rules` table). When at least one exists, `zones.conf` switches to **views**: view `lab` (`match-clients { !<device>; …; any; }`) holds every zone as above; each device gets view `dev-<hash>` (`match-clients { <device>; }`) with `response-policy { zone "dev-<hash>.rpz.local"; zone "rpz.local"; zone "rpz-feeds.local"; }`, the lab zones shared with `in-view "lab"`, and its own copies of the two policy zones (BIND does not allow `in-view` for response-policy zones). A device rule therefore wins over an allow rule for that device only. At most 8 devices (each view loads the feeds zone again) | `named-checkzone`; a new or removed device → full `rndc reload`; otherwise `rndc reload <zone> IN <view>` |
+| `zone_dir/db.dev-<hash>.rpz.local` (one per device) | Block rules for one device or subnet (`device_rules` table). `zones.conf` always uses **views**: view `lab` (`match-clients { any; }`, with devices `{ !<device>; …; any; }`) holds every zone as above; each device gets view `dev-<hash>` (`match-clients { <device>; }`) with `response-policy { zone "dev-<hash>.rpz.local"; zone "rpz.local"; zone "rpz-feeds.local"; }`, the lab zones shared with `in-view "lab"`, and its own copies of the two policy zones (BIND does not allow `in-view` for response-policy zones). A device rule therefore wins over an allow rule for that device only. At most 8 devices (each view loads the feeds zone again) | `named-checkzone`; a new or removed device → `rndc reconfig` (named keeps the `lab` view's loaded zones, so other clients stay protected); otherwise `rndc reload <zone> IN <view>` |
 
-With views, every `rndc reload`/`sign` of a zone names its view (`rndc reload rpz.local IN lab`, once per view
-that loads it). The installer disables Ubuntu's `named.conf.default-zones` (kept as `.orig`) because BIND refuses
-zones outside views once views exist.
+Every `rndc reload`/`sign` of a zone names its view (`rndc reload rpz.local IN lab`, once per view that loads
+it). The installer disables Ubuntu's `named.conf.default-zones` (kept as `.orig`) because BIND refuses zones
+outside views once views exist. Why the `lab` view exists even without devices: switching between no views and
+views moved every zone into a new view, named reloaded them all, and the feeds zone (about 500,000 names) did not
+block anything for 3-4 s, for every client (measured on the lab server with a client asking every 0.25 s).
 
 `/etc/bind/named.conf.options` contains only `include "/etc/bind/sentinel/options.conf";` and
 `/etc/bind/named.conf.local` only `include "/etc/bind/sentinel/zones.conf";` (written once by
@@ -80,7 +89,7 @@ class BindSync:
     def check_zone_text(self, zone: str, text: str) -> None            # BindError(stage="check")
     def publish_zone(self, conn, cfg, zone: str, *, reload=True, force=False) -> bool   # True: file changed
     def publish_rpz(self, conn, cfg, *, now: int, reload=True, force=False, feeds=True) -> int  # both zones
-                                                                       # feeds=False: rules zone only (ML path)
+                                                                       # feeds=False: rules zone only
     def publish_config(self, conn, cfg, *, reload=True, force=False) -> bool  # options.conf + zones.conf
     def publish_all(self, conn, cfg, *, now: int, reload=True) -> dict        # dnsctl sync; one rndc reload
     def sign(self, zone: str) -> None                                  # rndc sign <zone>
@@ -93,12 +102,16 @@ def cached_state(layout, zone, *, now=None, exchange=udp_exchange) -> dict   # s
 
 # dnscore/bind/statschannel.py
 def cache_hit_rate(stats_url, timeout=1.0) -> float | None   # resolver cache hits / (hits + misses), in %
+def read_counters(stats_url, timeout=1.0) -> Counters | None # QueryHits/QueryMisses + QryRTT histogram, all client views
+def server_info(stats_url, timeout=1.0) -> ServerInfo | None # named version and boot-time (DNS ENGINE card)
+class StatsSampler:                         # called by BindLogIngestor after each poll; stores the growth of
+    def __call__(self, conn) -> bool        # the counters every 60 s in table bind_stats (restart-safe)
 
 # dnscore/bind/logs.py
 def parse_line(line) -> QueryLine | RpzRewrite | None
 def ingest_lines(conn, lines, *, snapshot, anonymize) -> IngestResult
 class BindLogIngestor:                      # background thread of the web app in bind mode
-    def poll(self, conn) -> IngestResult    # reads at most 1 MiB per poll, every 2 s
+    def poll(self, conn) -> IngestResult    # reads at most 1 MiB per poll, every 2 s; then runs on_poll (sampler)
 
 # dnscore/services/changes.py  — the ONLY place that mutates zones/rules/categories/settings
 @dataclass(frozen=True)
@@ -137,17 +150,31 @@ change applied and checked with `named-checkzone`, so e.g. "CNAME and other data
   PASSTHRU rewrites leave the row allowed.
 * Position is kept in the settings key `bind_log_cursor` (`{"inode": …, "offset": …}`); rotation or
   truncation restarts at offset 0.
-* ML in bind mode: allowed names with `score_domain(name).score >= ml_threshold` while the `ml`
-  category is enabled are added to the blocklist with category `ml` and the RPZ is re-published
-  (at most every 30 s, the small rules zone only), so the next query is blocked by BIND.
+* Sentinel's health checks are not traffic: the status probe (`lab.local SOA`, every 10 s while a page is
+  open) and the DNSSEC panel (`DNSKEY`/`SOA`, every 30 s) ask named from the dedicated loopback address
+  `127.0.53.53` (`dnscore/bind/client.py`, only when named is on 127.0.0.1), and the ingestor skips every
+  line from that address (`IngestResult.own`). Query Tester lookups are real lookups: they keep the normal
+  address and appear once, as the server's own queries (Sentinel stores no row of its own in bind mode).
+  When named answers NXDOMAIN and Sentinel's rules or feeds block the name, the Query Tester shows BLOCKED.
 * Feeds: `dnscore/feeds.py` downloads each category's public list (HTTPS, size-capped, every name validated)
   and replaces the category's rows; a failed or empty download keeps the previous list. It runs from
   `dnsctl blocklist update`, *Sync Feeds* and `sentinel-feeds.timer` (every 6 hours). Bind mode never
   enforces the demo pool's sample names: older installs have them removed at start-up.
 * `query_log.measured` (INTEGER NOT NULL DEFAULT 1, migrated with `ALTER TABLE`): BIND logs have no
   latency or cache information, so averages of `response_ms` and the cache-hit rate use measured rows
-  only and are `null` ("—" in the UI) when there are none. In bind mode the dashboard shows BIND's own
-  cache-hit ratio from the statistics channel when it is reachable.
+  only and are `null` ("—" in the UI) when there are none.
+* `bind_stats` (bind mode): every 60 s `StatsSampler` reads named's statistics channel and stores how much
+  the resolver counters grew: cache `QueryHits` / `QueryMisses` and the upstream round-trip histogram
+  (`QryRTT10` … `QryRTT1600+`, each bucket counted at its midpoint: 5, 55, 300, 650, 1200, 2400 ms).
+  Cache hit rate = hits / (hits + misses); **estimated** response time = upstream round-trip time /
+  (hits + misses), because a cache hit is answered in about a millisecond. Checked against latency measured
+  at the client for 80 uncached real names: 301 ms estimated vs 363 ms measured (the histogram leaves out
+  retries and timeouts, so the estimate errs low); 10 repeated names: 10 cache hits, 0.9 ms measured. These
+  values win over measured rows wherever samples exist (dashboard, analytics, `dnsctl stats`; labelled
+  "est."). A counter that goes down (named restarted or rebuilt its views) starts a new count instead of
+  producing a negative one; the first reading after Sentinel starts is only the baseline. Until the first
+  sample exists the dashboard reads named's cache-hit ratio since start-up directly. Samples follow the
+  query-log retention.
 
 ## 6. Command line (`python -m cli.dnsctl`, installed as `/usr/local/bin/dnsctl`)
 

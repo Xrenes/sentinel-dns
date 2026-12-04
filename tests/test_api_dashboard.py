@@ -24,8 +24,8 @@ def traffic(conn):
               severity="critical", cached=0, ms=0.4),
         event(now - 20, "phishing-bank.net", "blocked", category="phishing", source="feed",
               severity="critical", cached=0, ms=0.4, client="192.168.56.102"),
-        event(now - 10, "xk2j9q7vbn4zt.biz", "blocked", category="ml", source="ml",
-              severity="critical", cached=0, ms=0.2, confidence=0.98),
+        event(now - 10, "bad-actor.top", "blocked", category="other", source="policy",
+              severity="low", cached=0, ms=0.2),
     ])
     return now
 
@@ -40,7 +40,7 @@ def test_summary_counts(admin, traffic):
     summary = dashboard(admin)["summary"]
     assert summary["queries_today"] == 6
     assert summary["blocked_today"] == 4
-    assert summary["critical_today"] == 3
+    assert summary["critical_today"] == 2
     assert summary["allowed_today"] == 2
     assert summary["allow_rate"] == pytest.approx(33.3)
     assert summary["cache_hit_rate"] == 50.0
@@ -48,8 +48,8 @@ def test_summary_counts(admin, traffic):
 
 def test_recent_threats_are_grouped_by_domain(admin, traffic):
     threats = dashboard(admin)["threats"]
-    assert [t["domain"] for t in threats] == ["xk2j9q7vbn4zt.biz", "phishing-bank.net", "doubleclick.net"]
-    phishing = threats[1]
+    assert [t["domain"] for t in threats] == ["phishing-bank.net", "bad-actor.top", "doubleclick.net"]
+    phishing = threats[0]
     assert phishing["hits"] == 2
     assert phishing["severity"] == "critical"
     assert phishing["category"]["name"] == "Phishing"
@@ -67,7 +67,7 @@ def test_categories_have_percentages(admin, traffic):
 def test_status_and_traffic(admin, traffic):
     data = dashboard(admin)
     assert data["status"]["overall"] == "active"
-    assert [card["key"] for card in data["status"]["cards"]] == ["engine", "ml", "feeds", "dnssec"]
+    assert [card["key"] for card in data["status"]["cards"]] == ["engine", "feeds", "dnssec"]
     assert len(data["traffic"]["labels"]) == 24
     assert sum(data["traffic"]["blocked"]) == 4
 
@@ -78,7 +78,7 @@ def test_analytics_shapes(admin, traffic, range_key, buckets):
     assert len(data["traffic"]["labels"]) == buckets
     assert data["kpis"]["total"] == 6
     assert data["kpis"]["clients"] == 2
-    assert {s["key"] for s in data["sources"]} == {"feed", "policy", "ml"}
+    assert {s["key"] for s in data["sources"]} == {"feed", "policy"}
     assert data["top_domains"][0]["domain"] == "google.com"
     assert data["top_blocked"][0]["domain"] == "phishing-bank.net"
     assert data["top_clients"][0]["client_ip"] == "192.168.56.101"
@@ -103,10 +103,10 @@ def test_analytics_rejects_unknown_range(admin):
 
 def test_threat_log_filters_and_paginates(admin, traffic):
     body = admin.get("/api/threats?range=24h&severity=critical&per_page=2&page=1").get_json()
-    assert body["meta"]["total"] == 3
-    assert body["meta"]["pages"] == 2
+    assert body["meta"]["total"] == 2
+    assert body["meta"]["pages"] == 1
     assert len(body["data"]) == 2
-    assert body["meta"]["severity_counts"]["critical"] == 3
+    assert body["meta"]["severity_counts"]["critical"] == 2
     assert admin.get("/api/threats?q=PHISHING").get_json()["meta"]["total"] == 2
 
 
@@ -122,4 +122,4 @@ def test_threat_log_validates_filters(admin):
 def test_status_endpoint(admin):
     status = admin.get("/api/status").get_json()["data"]
     assert status["mode"] == "demo"
-    assert status["cards"][2]["state"] == "SYNCED"
+    assert status["cards"][1]["state"] == "SYNCED"
