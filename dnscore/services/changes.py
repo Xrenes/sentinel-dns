@@ -14,7 +14,7 @@ from typing import Protocol
 from .. import feeds
 from ..bind import dnssec
 from ..bind.ops import BindError
-from ..catalog import CATEGORY_BY_KEY, FEED_CATEGORIES
+from ..catalog import CATEGORY_BY_KEY, FEED_CATEGORIES, SERVICE_BY_KEY
 from ..config import Config
 from ..errors import ValidationError
 from ..repositories import audit, policies, records, settings
@@ -168,13 +168,20 @@ def _device(value: object) -> str:
 
 
 def create_device_rule(ctx: ChangeContext, payload: Mapping) -> dict:
+    """A block or allow rule for one device or subnet; {"everything": true} blocks every name for it."""
     client = _device(payload.get("client"))
-    domain = normalize_domain(payload.get("domain"))
+    action = validate_choice(payload.get("action") or "block", ("block", "allow"), "action", "Action")
+    if payload.get("everything") is True:
+        if action != "block":
+            raise ValidationError("Only a block rule can cover the whole Internet", "action")
+        domain = "*"
+    else:
+        domain = normalize_domain(payload.get("domain"))
     category = validate_choice(payload.get("category") or "other", CATEGORY_BY_KEY, "category", "Category")
     note = " ".join(str(payload.get("note") or "").split())[:MAX_NOTE]
     rule = policies.create_device_rule(ctx.conn, client=client, domain=domain, category=category, note=note,
-                                       username=ctx.actor, now=ctx.now)
-    _audit(ctx, "device_rule.create", f"block {domain} for {client}")
+                                       username=ctx.actor, now=ctx.now, action=action)
+    _audit(ctx, "device_rule.create", f"{action} {'EVERYTHING' if domain == '*' else domain} for {client}")
     if ctx.bind is not None:
         ctx.bind.publish_devices(ctx.conn, ctx.cfg, now=ctx.now)
     return rule
@@ -182,10 +189,68 @@ def create_device_rule(ctx: ChangeContext, payload: Mapping) -> dict:
 
 def delete_device_rule(ctx: ChangeContext, rule_id: int) -> dict:
     rule = policies.delete_device_rule(ctx.conn, rule_id)
-    _audit(ctx, "device_rule.delete", f"block {rule['domain']} for {rule['client']}")
+    _audit(ctx, "device_rule.delete", f"{rule['action']} {rule['domain']} for {rule['client']}")
     if ctx.bind is not None:
         ctx.bind.publish_devices(ctx.conn, ctx.cfg, now=ctx.now)
     return {"deleted": rule_id}
+
+
+def _service_target(payload: Mapping):
+    service = SERVICE_BY_KEY.get(str(payload.get("service") or ""))
+    if service is None:
+        raise ValidationError("Choose a service", "service")
+    client = _device(payload.get("client")) if payload.get("client") else None  # None = everyone
+    return service, client
+
+
+def apply_service(ctx: ChangeContext, payload: Mapping) -> dict:
+    """Block or allow every domain of a ready-made service, for everyone or for one device / subnet."""
+    service, client = _service_target(payload)
+    action = validate_choice(payload.get("action") or "block", ("block", "allow"), "action", "Action")
+    note = f"Service: {service.name}"
+    known = policies.devices(ctx.conn)
+    if client and client not in known and len(known) >= policies.MAX_DEVICES:
+        raise ValidationError(f"At most {policies.MAX_DEVICES} devices can have their own rules", "client")
+    added, skipped = [], []
+    for domain in service.domains:
+        try:
+            if client:
+                policies.create_device_rule(ctx.conn, client=client, domain=domain, category=service.category,
+                                            note=note, username=ctx.actor, now=ctx.now, action=action)
+            else:
+                policies.create_rule(ctx.conn, domain=domain, action=action, category=service.category,
+                                     note=note, username=ctx.actor, now=ctx.now)
+            added.append(domain)
+        except ValidationError:  # already has a rule: keep the existing one
+            skipped.append(domain)
+    _audit(ctx, "service.apply", f"{action} {service.name} for {client or 'everyone'} ({len(added)} rules)")
+    _publish_service(ctx, client)
+    return {"service": service.key, "action": action, "client": client, "added": added, "skipped": skipped}
+
+
+def remove_service(ctx: ChangeContext, payload: Mapping) -> dict:
+    """Delete the rules a service added (matched by its domains and note) for everyone or for one device."""
+    service, client = _service_target(payload)
+    note = f"Service: {service.name}"
+    marks = ",".join("?" * len(service.domains))
+    with ctx.conn:
+        if client:
+            removed = ctx.conn.execute(
+                f"DELETE FROM device_rules WHERE client = ? AND note = ? AND domain IN ({marks})",
+                (client, note, *service.domains)).rowcount
+        else:
+            removed = ctx.conn.execute(f"DELETE FROM custom_rules WHERE note = ? AND domain IN ({marks})",
+                                       (note, *service.domains)).rowcount
+    _audit(ctx, "service.remove", f"{service.name} for {client or 'everyone'} ({removed} rules)")
+    _publish_service(ctx, client)
+    return {"service": service.key, "client": client, "removed": removed}
+
+
+def _publish_service(ctx: ChangeContext, client: str | None) -> None:
+    if client is None:
+        _publish_rpz(ctx)
+    elif ctx.bind is not None:
+        ctx.bind.publish_devices(ctx.conn, ctx.cfg, now=ctx.now)
 
 
 def set_category(ctx: ChangeContext, key: str, enabled: bool) -> dict:

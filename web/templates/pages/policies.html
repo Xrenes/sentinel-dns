@@ -49,7 +49,7 @@
         </label>
         <label class="field">
           <span class="field-label">Action</span>
-          <select class="select" name="action"><option value="block">Block</option><option value="allow">Allow</option></select>
+          <select class="select" name="action"><option value="block">Block</option><option value="allow">Allow</option><option value="cutoff">Block whole Internet (device only)</option></select>
           <span class="field-error"></span>
         </label>
         <label class="field">
@@ -64,7 +64,7 @@
         </label>
         <label class="field">
           <span class="field-label">Device (optional)</span>
-          <input class="input" name="client" placeholder="All devices, or e.g. 192.168.56.50" maxlength="49" autocomplete="off" title="Leave empty to apply the rule to every device. A device IP (or subnet) blocks the name for that device only.">
+          <input class="input" name="client" list="device-options" placeholder="All devices, or e.g. 192.168.56.50" maxlength="49" autocomplete="off" title="Leave empty for every device. A device IP, or a subnet such as 192.168.1.0/24 for a whole network, applies the rule there only.">
           <span class="field-error"></span>
         </label>
         <button class="btn btn-primary rule-submit" type="submit">{{ icon('plus') }}<span>Add Rule</span></button>
@@ -79,18 +79,41 @@
   </article>
 
   <article class="panel reveal" style="--i:6">
+    {{ panel_head('Block an App or Service', 'ban') }}
+    <div class="panel-body" data-admin-only>
+      <form class="stack-form" id="service-form" novalidate>
+        <label class="field"><span class="field-label">Service</span>
+          <select class="select" name="service" id="service-select"></select>
+          <span class="field-error"></span></label>
+        <label class="field"><span class="field-label">Action</span>
+          <select class="select" name="action"><option value="block">Block</option><option value="allow">Allow (e.g. for one device while blocked for others)</option></select>
+          <span class="field-error"></span></label>
+        <label class="field"><span class="field-label">Device or network (optional)</span>
+          <input class="input" name="client" list="device-options" placeholder="All devices, or an IP / subnet" maxlength="49" autocomplete="off">
+          <span class="field-error"></span></label>
+        <p class="muted-note" id="service-domains"></p>
+        <div class="btn-row">
+          <button class="btn btn-primary" type="submit">{{ icon('shield') }}<span>Apply</span></button>
+          <button class="btn btn-ghost" type="button" id="service-remove">{{ icon('rotate-ccw') }}<span>Remove</span></button>
+        </div>
+        <p class="muted-note">DNS sees only server names, so a service is blocked as a whole. Parts of an app,
+          such as Facebook Reels or YouTube Shorts, use the same servers as the rest of the app and cannot be blocked alone.</p>
+      </form>
+    </div>
     {{ panel_head('How a Lookup Is Decided', 'shield') }}
     <div class="panel-body">
       <div class="order-list">
         <div class="field-label">Decision order</div>
         <ol>
-          <li><span class="badge sev-critical">1</span>Device rules (that device only)</li>
-          <li><span class="badge badge-green">2</span>Allow rules win over everything below</li>
-          <li><span class="badge sev-critical">3</span>Custom block rules</li>
-          <li><span class="badge sev-high">4</span>Threat-intel feeds (enabled categories)</li>
+          <li><span class="badge badge-green">1</span>Device allow rules (that device only)</li>
+          <li><span class="badge sev-critical">2</span>Device block rules, incl. "whole Internet"</li>
+          <li><span class="badge badge-green">3</span>Allow rules win over everything below</li>
+          <li><span class="badge sev-critical">4</span>Custom block rules</li>
+          <li><span class="badge sev-high">5</span>Threat-intel feeds (enabled categories)</li>
         </ol>
       </div>
     </div>
   </article>
 </section>
+<datalist id="device-options"></datalist>
 {% endblock %}

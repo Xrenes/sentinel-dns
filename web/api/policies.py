@@ -6,7 +6,7 @@ import random
 
 from flask import request
 
-from dnscore.catalog import CATEGORY_BY_KEY
+from dnscore.catalog import CATEGORY_BY_KEY, SERVICES
 from dnscore.errors import NotFoundError
 from dnscore.repositories import policies
 from dnscore.services import changes
@@ -23,7 +23,9 @@ from .common import change_context, json_body, ok
 def overview():
     conn = get_db()
     return ok({"categories": policies.list_categories(conn), "rules": policies.list_rules(conn),
-               "device_rules": policies.list_device_rules(conn)})
+               "device_rules": policies.list_device_rules(conn),
+               "services": [{"key": sv.key, "name": sv.name, "category": sv.category, "domains": list(sv.domains)}
+                            for sv in SERVICES]})
 
 
 @bp.patch("/policies/categories/<key>")
@@ -69,6 +71,18 @@ def delete_rule(rule_id: int):
 @admin_required
 def create_device_rule():
     return ok(changes.create_device_rule(change_context(), json_body()), status=201)
+
+
+@bp.post("/policies/services")
+@admin_required
+def apply_service():
+    return ok(changes.apply_service(change_context(), json_body()), status=201)
+
+
+@bp.post("/policies/services/remove")
+@admin_required
+def remove_service():
+    return ok(changes.remove_service(change_context(), json_body()))
 
 
 @bp.delete("/policies/device-rules/<id:rule_id>")

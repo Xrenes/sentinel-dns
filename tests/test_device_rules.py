@@ -262,3 +262,61 @@ def test_device_rule_changes_are_audited(admin, conn):
     admin.post("/api/policies/device-rules", json={"client": "192.168.56.50", "domain": "youtube.com"})
     row = conn.execute("SELECT action, detail FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
     assert row["action"] == "device_rule.create" and row["detail"] == f"block youtube.com for {KID}"
+
+
+# --- device allow rules, "whole Internet" and ready-made services ------------------------------------
+
+def test_device_allow_beats_shared_blocks_for_that_device_only():
+    policy = snapshot(device_rules={}, device_allow={KID: frozenset({"tiktok.com"})})
+    assert not evaluate(policy, "www.tiktok.com", client="192.168.56.50").blocked
+    assert evaluate(policy, "www.tiktok.com", client="192.168.56.51").blocked
+
+
+def test_whole_internet_block_keeps_local_names_and_device_allows():
+    policy = snapshot(device_rules={KID: {"*": "other"}}, device_allow={KID: frozenset({"school.edu"})})
+    assert evaluate(policy, "github.com", client="192.168.56.50").blocked
+    assert not evaluate(policy, "www.school.edu", client="192.168.56.50").blocked
+    assert not evaluate(policy, "www.lab.local", client="192.168.56.50").blocked
+    assert not evaluate(policy, "github.com", client="192.168.56.60").blocked
+
+
+def test_device_zone_renders_allow_as_passthru_and_everything_as_apex_wildcard(conn):
+    from dnscore.bind.render import render_rpz
+    policies.create_device_rule(conn, client=KID, domain="*", category="other", note="", username="t", now=1)
+    policies.create_device_rule(conn, client=KID, domain="school.edu", category="other", note="", username="t",
+                                now=1, action="allow")
+    entries = device_entries(conn, KID)
+    assert entries.blocked == ("*",)
+    assert set(entries.allowed) == {"school.edu", "lab.local", "56.168.192.in-addr.arpa"}  # local names stay
+    text = render_rpz(entries, serial=1, forward_zone="lab.local")
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    assert "* CNAME ." in lines
+    assert "school.edu CNAME rpz-passthru." in lines and "*.school.edu CNAME rpz-passthru." in lines
+
+
+def test_api_device_allow_and_cutoff(admin):
+    allowed = admin.post("/api/policies/device-rules",
+                         json={"client": "192.168.56.50", "domain": "youtube.com", "action": "allow"})
+    assert allowed.status_code == 201 and allowed.get_json()["data"]["action"] == "allow"
+    cut = admin.post("/api/policies/device-rules", json={"client": "192.168.56.50", "everything": True})
+    assert cut.status_code == 201 and cut.get_json()["data"]["domain"] == "*"
+    bad = admin.post("/api/policies/device-rules",
+                     json={"client": "192.168.56.50", "everything": True, "action": "allow"})
+    assert bad.status_code == 422
+
+
+def test_api_service_apply_and_remove(admin, conn):
+    listed = admin.get("/api/policies").get_json()["data"]["services"]
+    tiktok = next(s for s in listed if s["key"] == "tiktok")
+    everyone = admin.post("/api/policies/services", json={"service": "tiktok"}).get_json()["data"]
+    assert everyone["added"] == tiktok["domains"] and everyone["client"] is None
+    again = admin.post("/api/policies/services", json={"service": "tiktok"}).get_json()["data"]
+    assert again["added"] == [] and again["skipped"] == tiktok["domains"]
+    device = admin.post("/api/policies/services",
+                        json={"service": "tiktok", "action": "allow", "client": "192.168.56.50"}).get_json()["data"]
+    assert device["client"] == KID and len(device["added"]) == len(tiktok["domains"])
+    assert not evaluate(policies.load_snapshot(conn), "tiktok.com", client="192.168.56.50").blocked
+    assert evaluate(policies.load_snapshot(conn), "tiktok.com", client="192.168.56.51").blocked
+    removed = admin.post("/api/policies/services/remove", json={"service": "tiktok"}).get_json()["data"]
+    assert removed["removed"] == len(tiktok["domains"])
+    assert admin.post("/api/policies/services", json={"service": "nope"}).status_code == 422

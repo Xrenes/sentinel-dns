@@ -288,3 +288,4 @@
 .mini-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--blue-500, #3b82f6); }
 .rename-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .rename-bar .input { flex: 1; min-width: 200px; }
+.btn-row { display: flex; gap: 10px; flex-wrap: wrap; }

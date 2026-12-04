@@ -56,3 +56,40 @@ def category_view(key: str | None) -> dict[str, str]:
     category = get_category(key)
     return {"key": category.key, "name": category.name, "color": category.color}
 
+
+
+@dataclass(frozen=True)
+class Service:
+    key: str
+    name: str
+    category: str
+    domains: tuple[str, ...]
+
+
+# Ready-made domain lists for one-click blocking. DNS sees only server names, so a service is blocked whole:
+# a part of an app (e.g. Facebook Reels) shares its servers with the rest of the app and cannot be singled out.
+SERVICES: tuple[Service, ...] = (
+    Service("facebook", "Facebook & Messenger", "social",
+            ("facebook.com", "fb.com", "fbcdn.net", "facebook.net", "fbsbx.com", "messenger.com", "m.me")),
+    Service("instagram", "Instagram", "social", ("instagram.com", "cdninstagram.com", "ig.me")),
+    Service("tiktok", "TikTok", "social",
+            ("tiktok.com", "tiktokv.com", "tiktokcdn.com", "tiktokcdn-us.com", "byteoversea.com", "ibytedtos.com",
+             "musical.ly")),
+    Service("youtube", "YouTube", "social",
+            ("youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "youtube-nocookie.com",
+             "youtubei.googleapis.com")),
+    Service("whatsapp", "WhatsApp", "social", ("whatsapp.com", "whatsapp.net", "wa.me")),
+    Service("telegram", "Telegram", "social", ("telegram.org", "t.me", "telegram.me")),
+    Service("snapchat", "Snapchat", "social", ("snapchat.com", "sc-cdn.net", "snapkit.com", "snap-dev.net")),
+    Service("x", "X (Twitter)", "social", ("x.com", "twitter.com", "twimg.com", "t.co")),
+    Service("reddit", "Reddit", "social", ("reddit.com", "redd.it", "redditmedia.com", "redditstatic.com")),
+    Service("discord", "Discord", "social",
+            ("discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media")),
+    Service("netflix", "Netflix", "other",
+            ("netflix.com", "nflxvideo.net", "nflximg.net", "nflxext.com", "nflxso.net")),
+    Service("twitch", "Twitch", "gaming", ("twitch.tv", "ttvnw.net", "jtvnw.net")),
+    Service("roblox", "Roblox", "gaming", ("roblox.com", "rbxcdn.com")),
+    Service("steam", "Steam", "gaming",
+            ("steampowered.com", "steamcommunity.com", "steamstatic.com", "steamcontent.com")),
+)
+SERVICE_BY_KEY = {service.key: service for service in SERVICES}

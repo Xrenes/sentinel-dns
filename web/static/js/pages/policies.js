@@ -12,6 +12,8 @@ const MIN_SPIN_MS = 900;
 let categories = [];
 let rules = [];
 let deviceRules = [];
+let services = [];
+let deviceNames = {};  // client IP -> device name
 
 const categoryByKey = (key) => categories.find((c) => c.key === key);
 
@@ -74,9 +76,9 @@ function ruleRow(rule) {
   const action = rule.action || 'block';
   return html`
     <tr class="fade-in" data-id="${ruleKey(rule)}">
-      <td class="cell-strong">${rule.domain}</td>
+      <td class="cell-strong">${rule.domain === '*' ? html`<span class="tone-red">Whole Internet</span>` : rule.domain}</td>
       <td><span class="badge ${action === 'block' ? 'badge-red' : 'badge-green'}">${action.toUpperCase()}</span></td>
-      <td class="${rule.client ? 'cell-strong' : 'cell-dim'}">${rule.client || 'All devices'}</td>
+      <td class="${rule.client ? 'cell-strong' : 'cell-dim'}">${rule.client ? deviceLabel(rule.client) : 'All devices'}</td>
       <td><span style="color:${category?.color || '#d1d5db'}">${category?.name || rule.category}</span></td>
       <td class="cell-dim cell-wrap" title="${rule.note}">${rule.note || '—'}</td>
       <td class="cell-dim" title="${fmt.dateTime(rule.created_at)} by ${rule.created_by}">${timeAgo(rule.created_at)}</td>
@@ -217,9 +219,13 @@ $('#rule-form').addEventListener('submit', (event) => {
   const body = Object.fromEntries(new FormData(form));
   body.client = (body.client || '').trim();
   const forDevice = Boolean(body.client);
-  if (forDevice && body.action !== 'block') {
-    showFieldErrors(form, { details: { client: 'Device rules can only block; leave Device empty for an allow rule' } });
-    return;
+  if (body.action === 'cutoff') {
+    if (!forDevice) {
+      showFieldErrors(form, { details: { client: 'Enter the device (or subnet) to cut off' } });
+      return;
+    }
+    Object.assign(body, { action: 'block', everything: true });
+    delete body.domain;
   }
   if (!forDevice) delete body.client;
   withBusy(form.querySelector('[type="submit"]'), async () => {
@@ -233,7 +239,8 @@ $('#rule-form').addEventListener('submit', (event) => {
       $('#rule-category').value = 'other';
       renderRules();
       renderKpis();
-      toast(`Rule added: ${data.action || 'block'} ${data.domain}${data.client ? ` for ${data.client}` : ''}`, 'success');
+      const what = data.domain === '*' ? 'the whole Internet' : data.domain;
+      toast(`Rule added: ${data.action || 'block'} ${what}${data.client ? ` for ${deviceLabel(data.client)}` : ''}`, 'success');
     } catch (error) {
       if (!showFieldErrors(form, error)) toast(error.message, 'error');
     }
@@ -274,6 +281,8 @@ async function load() {
   const { data } = await api('/api/policies');
   ({ categories, rules } = data);
   deviceRules = data.device_rules || [];
+  services = data.services || [];
+  renderServices();
   renderCategories();
   renderRules();
   renderKpis();
@@ -282,3 +291,72 @@ async function load() {
 
 load().catch((error) => toast(error.message, 'error'));
 $$('[data-admin]').forEach((el) => { if (!isAdmin) el.setAttribute('aria-disabled', 'true'); });
+
+// --- devices (names for IPs) and ready-made services --------------------------------------------------
+
+function deviceLabel(client) {
+  const ip = client.replace(/\/(32|128)$/, '');
+  return deviceNames[ip] ? `${deviceNames[ip]} (${ip})` : client;
+}
+
+async function loadDevices() {
+  const { data } = await api('/api/clients?range=7d');
+  deviceNames = Object.fromEntries(data.clients.filter((c) => c.hostname).map((c) => [c.client_ip, c.hostname]));
+  $('#device-options').innerHTML = html`${data.clients.map((c) => html`<option value="${c.client_ip}">${c.hostname || 'unnamed device'}</option>`)}`;
+  renderRules();
+}
+
+function renderServices() {
+  const select = $('#service-select');
+  if (!select) return;
+  select.innerHTML = html`${services.map((s) => html`<option value="${s.key}">${s.name}</option>`)}`;
+  showServiceDomains();
+}
+
+function showServiceDomains() {
+  const service = services.find((s) => s.key === $('#service-select').value);
+  $('#service-domains').textContent = service ? `Covers ${service.domains.join(', ')} and their subdomains.` : '';
+}
+
+function serviceBody() {
+  const body = Object.fromEntries(new FormData($('#service-form')));
+  body.client = (body.client || '').trim();
+  if (!body.client) delete body.client;
+  return body;
+}
+
+async function afterServiceChange(message) {
+  await load();
+  toast(message, 'success');
+}
+
+$('#service-select')?.addEventListener('change', showServiceDomains);
+$('#service-form')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  withBusy(form.querySelector('[type="submit"]'), async () => {
+    try {
+      const { data } = await api('/api/policies/services', { method: 'POST', body: serviceBody() });
+      clearFieldErrors(form);
+      const name = services.find((s) => s.key === data.service)?.name;
+      const where = data.client ? ` for ${deviceLabel(data.client)}` : ' for every device';
+      await afterServiceChange(`${data.action === 'allow' ? 'Allowed' : 'Blocked'} ${name}${where} (${data.added.length} rules${data.skipped.length ? `, ${data.skipped.length} already there` : ''})`);
+    } catch (error) {
+      if (!showFieldErrors(form, error)) toast(error.message, 'error');
+    }
+  });
+});
+$('#service-remove')?.addEventListener('click', (event) => {
+  const form = $('#service-form');
+  withBusy(event.currentTarget, async () => {
+    try {
+      const { data } = await api('/api/policies/services/remove', { method: 'POST', body: serviceBody() });
+      clearFieldErrors(form);
+      const name = services.find((s) => s.key === data.service)?.name;
+      await afterServiceChange(data.removed ? `Removed ${data.removed} ${name} rules` : `No ${name} rules to remove there`);
+    } catch (error) {
+      if (!showFieldErrors(form, error)) toast(error.message, 'error');
+    }
+  });
+});
+loadDevices().catch(() => {});

@@ -235,10 +235,15 @@ def rpz_entries(conn: sqlite3.Connection) -> RpzEntries:
 
 
 def device_entries(conn: sqlite3.Connection, client: str) -> RpzEntries:
-    """One device's zone: its block rules (local zones skipped). It is consulted before the shared zones."""
+    """One device's zone: its block and allow rules (local zones skipped). It is consulted before the shared
+    zones, so a device allow (passthru) also beats the shared rules and feeds. Block '*' = everything."""
     local = _local_test(conn)
-    names = {row[0] for row in conn.execute("SELECT domain FROM device_rules WHERE client = ?", (client,))}
-    return RpzEntries(blocked=tuple(sorted(name for name in names if not local(name))), allowed=())
+    rows = conn.execute("SELECT domain, action FROM device_rules WHERE client = ?", (client,)).fetchall()
+    allowed = {row[0] for row in rows if row[1] == "allow" and not local(row[0])}
+    blocked = {row[0] for row in rows if row[1] == "block" and (row[0] == "*" or not local(row[0]))}
+    if "*" in blocked:  # a cut-off device still reaches the lab's own names, as dnscore.policy decides
+        allowed |= {row[0].lower().rstrip(".") for row in conn.execute("SELECT name FROM zones")}
+    return RpzEntries(blocked=tuple(sorted(blocked)), allowed=tuple(sorted(allowed)))
 
 
 def feed_entries(conn: sqlite3.Connection) -> RpzEntries:
@@ -262,6 +267,7 @@ def _rpz_line(owner: str, target: str) -> str:
 def render_rpz(entries: RpzEntries, *, serial: int, forward_zone: str) -> str:
     """Response-policy zone: NXDOMAIN for blocked names and their subdomains, passthru for allow rules."""
     meta = ZoneMeta.for_zone("rpz", serial, forward_zone)
+    everything = "*" in entries.blocked  # a device cut off the Internet: one wildcard at the zone apex
     blocked = [name for name in entries.blocked if _HOSTNAME.fullmatch(name)]
     allowed = [name for name in entries.allowed if _HOSTNAME.fullmatch(name)]
     lines = [
@@ -270,6 +276,8 @@ def render_rpz(entries: RpzEntries, *, serial: int, forward_zone: str) -> str:
         "@ IN NS localhost.",
         f"; {len(blocked)} blocked names, {len(allowed)} allow rules",
     ]
+    if everything:
+        lines.append(_rpz_line("*", "."))  # every name; longer (allow) names in this zone still win
     for name in blocked:
         lines += [_rpz_line(name, "."), _rpz_line(f"*.{name}", ".")]
     for name in allowed:

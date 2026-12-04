@@ -90,11 +90,13 @@ CREATE TABLE IF NOT EXISTS custom_rules (
     created_at INTEGER NOT NULL
 );
 
--- Block rules for one device or subnet only (client is a normalised CIDR, e.g. 192.168.56.50/32).
+-- Rules for one device or subnet only (client is a normalised CIDR, e.g. 192.168.56.50/32).
+-- action: block or allow; domain '*' with block cuts the device off the Internet (its allow rules still work).
 CREATE TABLE IF NOT EXISTS device_rules (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     client     TEXT    NOT NULL,
     domain     TEXT    NOT NULL,
+    action     TEXT    NOT NULL DEFAULT 'block' CHECK (action IN ('block', 'allow')),
     category   TEXT    NOT NULL DEFAULT 'other',
     note       TEXT    NOT NULL DEFAULT '',
     created_by TEXT    NOT NULL,

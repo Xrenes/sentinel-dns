@@ -158,7 +158,7 @@ class EventFactory:
         return base
 
     def _decide(self, domain: str, client: str) -> Decision:
-        key = (domain, client) if self._snapshot.device_rules else (domain, "")
+        key = (domain, client) if self._snapshot.device_rules or self._snapshot.device_allow else (domain, "")
         known = self._decisions.get(key)
         if known is not None:
             return known

@@ -12,7 +12,7 @@ from ..errors import NotFoundError, ValidationError
 from ..policy import PolicySnapshot
 
 _RULE_COLUMNS = "id, domain, action, category, note, created_by, created_at"
-_DEVICE_RULE_COLUMNS = "id, client, domain, category, note, created_by, created_at"
+_DEVICE_RULE_COLUMNS = "id, client, domain, action, category, note, created_by, created_at"
 MAX_DEVICES = 8  # each device gets its own BIND view, which loads its own copy of the feeds zone
 SYNC_AGE_SECONDS = 2 * 3600
 MAX_CACHED_SNAPSHOTS = 8
@@ -187,19 +187,20 @@ def get_device_rule(conn: sqlite3.Connection, rule_id: int) -> dict | None:
 
 
 def create_device_rule(conn: sqlite3.Connection, *, client: str, domain: str, category: str, note: str,
-                       username: str, now: int) -> dict:
+                       username: str, now: int, action: str = "block") -> dict:
     known = devices(conn)
     if client not in known and len(known) >= MAX_DEVICES:
         raise ValidationError(f"At most {MAX_DEVICES} devices can have their own rules", "client")
     try:
         with conn:
             cursor = conn.execute(
-                "INSERT INTO device_rules (client, domain, category, note, created_by, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (client, domain, category, note, username, now),
+                "INSERT INTO device_rules (client, domain, action, category, note, created_by, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (client, domain, action, category, note, username, now),
             )
     except sqlite3.IntegrityError:
-        raise ValidationError(f"'{domain}' is already blocked for {client}", "domain") from None
+        what = "the whole Internet" if domain == "*" else f"'{domain}'"
+        raise ValidationError(f"{client} already has a rule for {what}", "domain") from None
     rule = get_device_rule(conn, cursor.lastrowid)
     if rule is None:
         raise NotFoundError("Rule was not saved")
@@ -241,10 +242,15 @@ def _read_snapshot(conn: sqlite3.Connection) -> PolicySnapshot:
     enabled = frozenset(row["key"] for row in conn.execute("SELECT key FROM categories WHERE enabled = 1")
                         if row["key"] in CATEGORY_BY_KEY)  # a category this version no longer has blocks nothing
     per_device: dict[str, dict[str, str]] = {}
-    for row in conn.execute("SELECT client, domain, category FROM device_rules"):
-        per_device.setdefault(row["client"], {})[row["domain"]] = row["category"]
+    allow_device: dict[str, set[str]] = {}
+    for row in conn.execute("SELECT client, domain, action, category FROM device_rules"):
+        if row["action"] == "allow":
+            allow_device.setdefault(row["client"], set()).add(row["domain"])
+        else:
+            per_device.setdefault(row["client"], {})[row["domain"]] = row["category"]
     return PolicySnapshot(
         device_rules=per_device,
+        device_allow={client: frozenset(names) for client, names in allow_device.items()},
         enabled=enabled,
         blocklist={row["domain"]: row["category"] for row in conn.execute("SELECT domain, category FROM blocklist")},
         block_rules={row["domain"]: row["category"] for row in rules if row["action"] == "block"},
