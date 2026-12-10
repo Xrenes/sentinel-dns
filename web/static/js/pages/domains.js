@@ -3,10 +3,11 @@ import { $, $$, api, fmt, html, icon, isAdmin, timeAgo } from '../core.js';
 import { applyRole, confirmDialog, copyText, openModal, showFieldErrors, toast } from '../ui.js';
 import { initShell, markUpdated } from '../shell.js';
 
-const TYPES = { forward: ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'], reverse: ['PTR', 'NS'] };
+const TYPES = { forward: ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA'], reverse: ['PTR', 'NS'] };
 const HINTS = {
   A: '192.168.56.50', AAAA: 'fd00:56::50', CNAME: 'www  or  host.example.com', MX: 'mail',
-  TXT: 'v=spf1 mx -all', NS: 'ns1', PTR: 'host.lab.local',
+  TXT: 'v=spf1 mx -all', NS: 'ns1', PTR: 'host.lab.local', SRV: 'weight port target, e.g. 5 389 files',
+  CAA: '0 issue "letsencrypt.org"',
 };
 
 initShell();
@@ -54,7 +55,7 @@ function renderChips() {
     <button class="chip${t === typeFilter ? ' is-active' : ''}" type="button" data-type="${t}">${t}</button>`)}`;
 }
 
-const displayValue = (record) => (record.type === 'MX' ? `${record.priority} ${record.value}` : record.value);
+const displayValue = (record) => (['MX', 'SRV'].includes(record.type) ? `${record.priority} ${record.value}` : record.value);
 
 function recordRow(record, index) {
   return html`
@@ -111,7 +112,7 @@ function recordForm(zone, record) {
           placeholder="${zone.kind === 'forward' ? 'www   (use @ for the zone apex)' : '50   (host octet)'}">
         <span class="muted-note">Full name: <span id="fqdn-preview">…</span></span>
         <span class="field-error"></span></label>
-      <label class="field full" data-priority ${current === 'MX' ? '' : 'hidden'}><span class="field-label">Priority</span>
+      <label class="field full" data-priority ${['MX', 'SRV'].includes(current) ? '' : 'hidden'}><span class="field-label">Priority</span>
         <input class="input" name="priority" type="number" min="0" max="65535" value="${record?.priority ?? 10}">
         <span class="field-error"></span></label>
       <label class="field full"><span class="field-label">Value</span>
@@ -125,7 +126,7 @@ function wireRecordForm(form, zone) {
   const name = form.elements.name;
   const preview = $('#fqdn-preview', form);
   const update = () => {
-    $('[data-priority]', form).hidden = type.value !== 'MX';
+    $('[data-priority]', form).hidden = !['MX', 'SRV'].includes(type.value);
     form.elements.value.placeholder = HINTS[type.value];
     const label = name.value.trim();
     preview.textContent = !label || label === '@' ? `${zone.name}.` : `${label}.${zone.name}.`;
@@ -138,7 +139,7 @@ function wireRecordForm(form, zone) {
 async function saveRecord(modal, zone, record) {
   const form = $('#record-form', modal.el);
   const { priority, ...rest } = Object.fromEntries(new FormData(form));
-  const body = rest.type === 'MX' ? { ...rest, priority } : rest;
+  const body = ['MX', 'SRV'].includes(rest.type) ? { ...rest, priority } : rest;
   try {
     const path = record ? `/api/records/${record.id}` : `/api/zones/${encodeURIComponent(zone.name)}/records`;
     const { data } = await api(path, { method: record ? 'PUT' : 'POST', body });
@@ -193,7 +194,7 @@ function highlightLine(line) {
   return html`${line.split(/("(?:[^"\\]|\\.)*")/).map((part) => {
     if (part.startsWith('"')) return html`<span class="c-string">${part}</span>`;
     return part.split(/(\s+)/).map((token) => {
-      if (/^(IN|SOA|NS|A|AAAA|CNAME|MX|TXT|PTR)$/.test(token)) return html`<span class="c-type">${token}</span>`;
+      if (/^(IN|SOA|NS|A|AAAA|CNAME|MX|TXT|PTR|SRV|CAA)$/.test(token)) return html`<span class="c-type">${token}</span>`;
       if (/^\d+$/.test(token)) return html`<span class="c-num">${token}</span>`;
       return token;
     });

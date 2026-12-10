@@ -79,7 +79,7 @@ def _blocked_outcome() -> dict:
 
 
 def _format_value(row: dict) -> str:
-    if row["type"] == "MX":
+    if row["type"] in ("MX", "SRV"):
         return f"{row['priority']} {row['value']}"
     if row["type"] == "TXT":
         return '"' + row["value"].replace('"', '\\"') + '"'

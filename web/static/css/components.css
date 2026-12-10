@@ -119,6 +119,8 @@
 .rtype-CNAME { color: var(--purple); }
 .rtype-MX { color: var(--amber); }
 .rtype-TXT { color: var(--green); }
+.rtype-SRV { color: var(--blue); }
+.rtype-CAA { color: var(--red); }
 .rtype-NS { color: var(--orange); }
 .rtype-PTR { color: var(--pink); }
 .rtype-SOA { color: var(--text-2); }

@@ -166,6 +166,7 @@ def render_zones(cfg: Config, devices: Iterable[str] = ()) -> str:
         "        ksk lifetime unlimited algorithm ecdsap256sha256;\n"
         "        zsk lifetime P90D algorithm ecdsap256sha256;\n"
         "    };\n"
+        "    nsec3param iterations 0 optout no salt-length 0;\n"  # NSEC3: denial without zone walking
         "    signatures-refresh P5D;\n"
         "    signatures-validity P14D;\n"
         "    signatures-validity-dnskey P14D;\n"

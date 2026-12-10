@@ -107,7 +107,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ planned
 | **Dashboard** | Live stat cards, recent threats, top blocked categories, system status; traffic analysis for 24 h / 7 d (traffic, record types, categories, sources, latency & cache, top domains); top devices, each with a traffic report |
 | **Firewall** | Block or allow a site for every device, **one device**, or a whole network (subnet); cut a device off the Internet; one-click block/allow of apps (Facebook, TikTok, YouTube, Netflix…); turn blocklist categories on/off, download the real threat feeds (StevenBlack, Phishing Army, URLhaus, EasyPrivacy, NoCoin; refreshed every 6 h on the server), custom allow/block rules |
 | **Threats** | Searchable, filterable, paginated log of blocked queries with live refresh and one-click *Unblock*; click a row for details and the site's real IP addresses |
-| **Domains** | Manage `lab.local` and its reverse zone: add/edit/delete A, AAAA, CNAME, MX, TXT, NS, PTR; view the generated BIND zone file |
+| **Domains** | Manage `lab.local` and its reverse zone: add/edit/delete A, AAAA, CNAME, MX, TXT, NS, SRV, CAA, PTR; view the generated BIND zone file |
 | **Query Tester** | Resolve any name and see the answer, RCODE, who answered (local zone / RPZ / upstream) and DNSSEC flag |
 | **Settings** | Forwarders, recursion ACL, log retention, client-IP anonymisation, rate limiting, DNSSEC status and DS record; accounts (admin / viewer), password change, login activity, audit trail |
 

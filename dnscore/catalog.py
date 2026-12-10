@@ -6,10 +6,11 @@ from dataclasses import dataclass
 SEVERITIES = ("critical", "high", "medium", "low")
 SOURCE_LABELS = {"feed": "Threat Intel", "policy": "Policy Rule"}
 RECORD_TYPES = {
-    "forward": ("A", "AAAA", "CNAME", "MX", "TXT", "NS"),
+    "forward": ("A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA"),
     "reverse": ("PTR", "NS"),
 }
-QUERY_TYPES = ("A", "AAAA", "CNAME", "MX", "TXT", "NS", "PTR", "SOA")
+QUERY_TYPES = ("A", "AAAA", "CNAME", "MX", "TXT", "NS", "PTR", "SOA", "SRV", "CAA", "DNSKEY", "DS")
+PRIORITY_TYPES = ("MX", "SRV")  # rdata starts with the priority column
 
 
 @dataclass(frozen=True)

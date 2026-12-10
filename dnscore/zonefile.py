@@ -53,7 +53,7 @@ def _quote_txt(text: str) -> str:
 
 
 def _rdata(record: Mapping) -> str:
-    if record["type"] == "MX":
+    if record["type"] in ("MX", "SRV"):
         return f"{record['priority']} {record['value']}"
     if record["type"] == "TXT":
         return _quote_txt(str(record["value"]))

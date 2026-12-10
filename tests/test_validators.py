@@ -221,3 +221,23 @@ class TestAccounts:
         with pytest.raises(ValidationError):
             validate_password("alice-2026-pass", username="alice")
         assert validate_password("totally-different", username="alice") == "totally-different"
+
+
+def test_srv_record_is_validated_and_normalised():
+    from dnscore.validators import validate_record
+    rec = validate_record("lab.local", "forward", {"name": "_ldap._tcp", "type": "SRV", "value": "5 389 files",
+                                                   "priority": 10})
+    assert (rec.name, rec.value, rec.priority) == ("_ldap._tcp", "5 389 files.lab.local.", 10)
+    for bad in ({"name": "ldap", "value": "5 389 files"}, {"name": "_ldap._tcp", "value": "5 99999 files"},
+                {"name": "_ldap._tcp", "value": "389 files"}):
+        with pytest.raises(ValidationError):
+            validate_record("lab.local", "forward", {"type": "SRV", **bad})
+
+
+def test_caa_record_is_validated_and_normalised():
+    from dnscore.validators import validate_record
+    rec = validate_record("lab.local", "forward", {"name": "@", "type": "CAA", "value": "0 ISSUE letsencrypt.org"})
+    assert rec.value == '0 issue "letsencrypt.org"'
+    for bad in ("0 issue", "300 issue ca.org", "0 owner ca.org", '0 issue "a"b"'):
+        with pytest.raises(ValidationError):
+            validate_record("lab.local", "forward", {"name": "@", "type": "CAA", "value": bad})

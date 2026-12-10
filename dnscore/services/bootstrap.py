@@ -23,7 +23,9 @@ def _forward_defaults(zone: str) -> list[dict]:
     return [
         {"name": "@", "type": "NS", "value": "ns1"},
         {"name": "@", "type": "A", "value": "192.168.56.10"},
+        {"name": "@", "type": "AAAA", "value": "fd00:56::10"},
         {"name": "ns1", "type": "A", "value": "192.168.56.10"},
+        {"name": "ns1", "type": "AAAA", "value": "fd00:56::10"},
         {"name": "www", "type": "A", "value": "192.168.56.20"},
         {"name": "www", "type": "AAAA", "value": "fd00:56::20"},
         {"name": "mail", "type": "A", "value": "192.168.56.25"},
@@ -32,6 +34,8 @@ def _forward_defaults(zone: str) -> list[dict]:
         {"name": "portal", "type": "CNAME", "value": "www"},
         {"name": "@", "type": "MX", "value": "mail", "priority": 10},
         {"name": "@", "type": "TXT", "value": "v=spf1 mx -all"},
+        {"name": "_ldap._tcp", "type": "SRV", "value": "5 389 files", "priority": 10},
+        {"name": "@", "type": "CAA", "value": '0 issue "letsencrypt.org"'},
         {"name": "_dmarc", "type": "TXT", "value": f"v=DMARC1; p=quarantine; rua=mailto:admin@{zone}"},
     ]
 

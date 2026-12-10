@@ -14,7 +14,7 @@ Department of Computer Science and Engineering, Daffodil International Universit
 
 ## Abstract
 
-We built and deployed a DNS server for a lab network on **BIND 9** (Ubuntu 24.04 LTS in a VirtualBox VM). The server is authoritative for `lab.local` and its reverse zone, **signs `lab.local` with DNSSEC** (separate KSK and ZSK, ECDSA P-256, keys and signatures managed automatically by BIND's `dnssec-policy`), resolves and **validates** external names for lab clients only, and blocks malicious or unwanted domains with a **response-policy-zone (RPZ) DNS firewall** fed by real public threat feeds (about 340,000 names in eight categories, refreshed every 6 hours) and administrator rules.
+We built and deployed a DNS server for a lab network on **BIND 9** (Ubuntu 24.04 LTS in a VirtualBox VM). The server is authoritative for `lab.local` and its reverse zone, **signs `lab.local` with DNSSEC** (separate KSK and ZSK, ECDSA P-256, keys and signatures managed automatically by BIND's `dnssec-policy`, NSEC3 authenticated denial so the zone cannot be walked), resolves and **validates** external names for lab clients only, and blocks malicious or unwanted domains with a **response-policy-zone (RPZ) DNS firewall** fed by real public threat feeds (about 340,000 names in eight categories, refreshed every 6 hours) and administrator rules.
 
 Hand-editing BIND files is the main source of DNS outages, so we added a management layer, **Sentinel**. Sentinel keeps zones, rules and settings in SQLite and *generates* BIND's configuration, zone files and policy zone from them. Every change, whether made from the web dashboard or the `dnsctl` terminal tool, is validated, checked with `named-checkzone`/`named-checkconf` **before it is saved**, swapped in atomically and applied with `rndc`. BIND's own query log flows back into analytics.
 
@@ -60,7 +60,7 @@ The engineering problem we set ourselves is to build that server for a lab netwo
 
 | # | Objective | Section |
 |---|-----------|---------|
-| O1 | Authoritative DNS for `lab.local` and `56.168.192.in-addr.arpa` with A, AAAA, CNAME, MX, TXT, NS and PTR records | 4.4 |
+| O1 | Authoritative DNS for `lab.local` and `56.168.192.in-addr.arpa` with A, AAAA, CNAME, MX, TXT, NS, SRV, CAA and PTR records | 4.4 |
 | O2 | DNSSEC: sign `lab.local` with separate KSK and ZSK and automatic key/signature management; validate external answers | 4.5 |
 | O3 | Recursive, caching resolution **only for the lab** (ACL), protected against amplification abuse (response rate limiting), no zone transfers, no version disclosure | 4.3 |
 | O4 | DNS firewall: block domains by category (RPZ) and administrator allow/block rules | 4.6 |
@@ -355,7 +355,7 @@ statistics-channels { inet 127.0.0.1 port 8053 allow { 127.0.0.1; }; };
 | `56.168.192.in-addr.arpa` | PTR | `.10 → ns1` … `.40 → printer`, `.101–.106 → lab-pc-01…06` |
 
 Validation enforces the following before anything reaches BIND:
-- record types per zone kind (forward: A, AAAA, CNAME, MX, TXT, NS; reverse: PTR, NS);
+- record types per zone kind (forward: A, AAAA, CNAME, MX, TXT, NS, SRV, CAA; reverse: PTR, NS);
 - TTL 60–604800 s and MX priority 0–65535;
 - TXT at most 1024 printable characters (split into 255-byte strings in the file);
 - no CNAME at the apex, and no CNAME next to other data;

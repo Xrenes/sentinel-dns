@@ -216,6 +216,40 @@ def _record_name(value: object, zone: str, kind: str) -> str:
     return raw
 
 
+def _priority(payload: Mapping[str, object]) -> int:
+    raw = payload.get("priority")
+    return validate_int(10 if raw in (None, "") else raw, "priority", 0, 65_535, "Priority")
+
+
+_CAA_TAGS = ("issue", "issuewild", "iodef")
+
+
+def _caa_value(value: object) -> str:
+    """CAA rdata `flags tag "value"`, e.g. 0 issue "letsencrypt.org" (which CAs may issue certificates)."""
+    parts = str(value or "").strip().split(None, 2)
+    if len(parts) != 3:
+        raise ValidationError('Use: flags tag "value", e.g. 0 issue "letsencrypt.org"', "value")
+    flags = validate_int(parts[0], "value", 0, 255, "CAA flags")
+    tag = parts[1].lower()
+    if tag not in _CAA_TAGS:
+        raise ValidationError(f"CAA tag must be one of: {', '.join(_CAA_TAGS)}", "value")
+    text = parts[2].strip().strip('"')
+    if not text or len(text) > 255 or any(not 32 <= ord(c) <= 126 or c in '"\\' for c in text):
+        raise ValidationError("CAA value must be 1-255 printable characters without quotes", "value")
+    return f'{flags} {tag} "{text}"'
+
+
+def _srv_value(value: object, zone: str) -> str:
+    """SRV rdata after the priority: `weight port target`, e.g. 5 389 files (a service's host and port)."""
+    parts = str(value or "").split()
+    if len(parts) != 3:
+        raise ValidationError("Use: weight port target, e.g. 5 389 files", "value")
+    weight = validate_int(parts[0], "value", 0, 65_535, "SRV weight")
+    port = validate_int(parts[1], "value", 1, 65_535, "SRV port")
+    target = _hostname_target(parts[2], zone, allow_relative=True)
+    return f"{weight} {port} {target}"
+
+
 def _record_value(rtype: str, payload: Mapping[str, object], zone: str, kind: str) -> tuple[str, int | None]:
     value = payload.get("value")
     if rtype == "A":
@@ -224,12 +258,14 @@ def _record_value(rtype: str, payload: Mapping[str, object], zone: str, kind: st
         return validate_ip(value, version=6), None
     if rtype == "TXT":
         return _txt_value(value), None
+    if rtype == "CAA":
+        return _caa_value(value), None
+    if rtype == "SRV":
+        return _srv_value(value, zone), _priority(payload)
     # Bare labels in a reverse zone would expand to e.g. printer.56.168.192.in-addr.arpa.
     target = _hostname_target(value, zone, allow_relative=kind == "forward")
     if rtype == "MX":
-        raw_priority = payload.get("priority")
-        priority = 10 if raw_priority in (None, "") else raw_priority
-        return target, validate_int(priority, "priority", 0, 65_535, "Priority")
+        return target, _priority(payload)
     return target, None  # CNAME, NS, PTR
 
 
@@ -239,6 +275,8 @@ def validate_record(zone: str, zone_kind: str, payload: Mapping[str, object]) ->
     if rtype not in allowed:
         raise ValidationError(f"Record type must be one of: {', '.join(allowed)}", "type")
     name = _record_name(payload.get("name"), zone, zone_kind)
+    if rtype == "SRV" and not re.fullmatch(r"_[a-z0-9-]+\._(tcp|udp|tls)(\..+)?", name):
+        raise ValidationError("An SRV name is _service._protocol, e.g. _ldap._tcp", "name")
     if rtype == "CNAME" and name == "@":
         raise ValidationError("A CNAME cannot be placed at the zone apex (@)", "name")
     raw_ttl = payload.get("ttl")

@@ -140,7 +140,7 @@ def record_list(session: Session, zone: str | None, rtype: str | None) -> None:
     rows = records.list_records(session.conn, zone or session.cfg.zone)
     chosen = [row for row in rows if not rtype or row["type"] == rtype.upper()]
     click.echo(_table(("ID", "NAME", "TYPE", "VALUE", "TTL"),
-                      [(r["id"], r["name"], r["type"], f"{r['priority']} {r['value']}" if r["type"] == "MX"
+                      [(r["id"], r["name"], r["type"], f"{r['priority']} {r['value']}" if r["type"] in ("MX", "SRV")
                         else r["value"], r["ttl"]) for r in chosen]))
 
 
@@ -149,7 +149,7 @@ def record_list(session: Session, zone: str | None, rtype: str | None) -> None:
 @click.argument("name")
 @click.argument("value")
 @click.option("--ttl", type=int, help="Time to live in seconds (default 3600).")
-@click.option("--priority", type=int, help="MX priority (default 10).")
+@click.option("--priority", type=int, help="MX/SRV priority (default 10).")
 @click.option("--zone", help="Zone (default: the forward zone; PTR records need the reverse zone).")
 @click.pass_obj
 @_guard
