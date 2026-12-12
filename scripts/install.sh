@@ -326,7 +326,7 @@ summary() {
     note "Quick test: dig @127.0.0.1 www.lab.local   and   dig @127.0.0.1 amiprotected.it (blocked by the phishing feed)"
     if [ -f "$credentials" ]; then
         note ""
-        note "First sign-in (you must choose a new password; the file is deleted afterwards):"
+        note "Sign-in (change the password on Settings whenever you like):"
         sed 's/^/        /' "$credentials"
     fi
 }

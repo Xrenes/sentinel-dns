@@ -214,7 +214,7 @@ def test_private_files_are_created_exclusively(tmp_path):
         assert target.stat().st_mode & 0o777 == 0o600
 
 
-def test_generated_admin_password_must_be_changed(tmp_path):
+def test_generated_admin_password_is_not_forced_to_change(tmp_path):
     cfg = Config(mode="demo", db_path=tmp_path / "fresh.db", secret_key="f" * 40, simulate=False,
                  seed_history=False, background_jobs=False)
     app = create_app(cfg)
@@ -223,7 +223,7 @@ def test_generated_admin_password_must_be_changed(tmp_path):
     with app.app_context():
         from web.state import get_db
         found = users.get_credentials(get_db(), "admin")
-    assert found[0].must_change_password is True
+    assert found[0].must_change_password is False  # prototype: no forced change at the first login
 
 
 def run_env(tmp_path, **extra):

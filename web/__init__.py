@@ -30,8 +30,8 @@ def _save_generated_password(cfg: Config, password: str) -> None:
     target = cfg.db_path.parent / INITIAL_PASSWORD_FILE
     target.unlink(missing_ok=True)  # stale file from an earlier database
     write_private_file(target, f"username: admin\npassword: {password}\n")
-    logger.warning("First administrator created. Credentials saved to %s - you must change the password "
-                   "at the first login; the file is deleted afterwards.", target)
+    logger.warning("First administrator created. Credentials saved to %s - change the password on Settings "
+                   "whenever you like.", target)
 
 
 def _prepare_database(cfg: Config) -> None:

@@ -116,7 +116,6 @@ def ensure_admin(conn: sqlite3.Connection, *, password: str | None, now: int) ->
     if users.count_users(conn) > 0:
         return None
     generated = None if password else secrets.token_urlsafe(12)
-    # A generated password lives in a file on disk, so it must be replaced at the first login.
-    users.create_user(conn, "admin", hash_password(password or generated or ""), "admin", now,
-                      must_change=generated is not None)
+    # Prototype: the generated password stays valid (no forced change at the first login); change it on Settings.
+    users.create_user(conn, "admin", hash_password(password or generated or ""), "admin", now)
     return generated
