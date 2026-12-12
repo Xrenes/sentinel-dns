@@ -1,0 +1,26 @@
+
+; <<>> DiG 9.18.39-0ubuntu0.24.04.9-Ubuntu <<>> @127.0.0.1 +dnssec lab.local DNSKEY
+; (1 server found)
+;; global options: +cmd
+;; Got answer:
+;; WARNING: .local is reserved for Multicast DNS
+;; You are currently testing what happens when an mDNS query is leaked to DNS
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 52722
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 3, AUTHORITY: 0, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags: do; udp: 1232
+; COOKIE: 82d5f48f25bc5a38010000006b1d5d0c5e89d95d8271e772 (good)
+;; QUESTION SECTION:
+;lab.local.			IN	DNSKEY
+
+;; ANSWER SECTION:
+lab.local.		3600	IN	DNSKEY	257 3 13 dHD0btli76ve2YWCXiV6zrL+XMtmD0OV8dw9uprDIM3nF+XeF2dTn9Nf cNpB7Ecny6wI0hvTPFp45ciUetV6Yg==
+lab.local.		3600	IN	DNSKEY	256 3 13 fzw9YHSrjmW2I5jvC3p7FNKi9hoH3suWXfPYISzWi+ixFe6xI37erciQ gzfiB7Qxr18pAch9RoI/8rcg/eIWWg==
+lab.local.		3600	IN	RRSIG	DNSKEY 13 2 3600 20261226144034 20261212134034 32908 lab.local. GgV0UXR3RcnQNkCGt7dSaGpDLJzZVjp5moFn2/HvFqyeosH/7jBB5Ou5 JSQ7Ak3QX+XUyxkrZ1ZqFkTSbqD1UA==
+
+;; Query time: 0 msec
+;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)
+;; WHEN: Sat Dec 12 14:41:16 UTC 2026
+;; MSG SIZE  rcvd: 331
+

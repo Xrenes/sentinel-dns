@@ -14,10 +14,9 @@ from typing import Protocol
 from .. import feeds
 from ..bind import dnssec
 from ..bind.ops import BindError
-from ..catalog import CATEGORY_BY_KEY
+from ..catalog import CATEGORY_BY_KEY, FEED_CATEGORIES, SERVICE_BY_KEY
 from ..config import Config
 from ..errors import ValidationError
-from ..ml import MODEL_NAME
 from ..repositories import audit, policies, records, settings
 from ..validators import (
     RecordInput, normalize_domain, validate_bool, validate_choice, validate_cidr, validate_int, validate_ip,
@@ -26,7 +25,6 @@ from ..validators import (
 from ..zonefile import ZoneMeta, render_zone
 from .bootstrap import DNSSEC_VALIDITY
 
-ML_MIN, ML_MAX = 0.5, 0.99
 MAX_NOTE = 200
 MAX_LIST_ITEMS = 10
 SETTINGS_KEYS = ("forwarders", "acl", "retention_days", "rrl_rps", "anonymize_clients")
@@ -39,7 +37,8 @@ class Publisher(Protocol):
 
     def publish_zone(self, conn: sqlite3.Connection, cfg: Config, zone: str) -> bool: ...
 
-    def publish_rpz(self, conn: sqlite3.Connection, cfg: Config, *, now: int, force: bool = False) -> int: ...
+    def publish_rpz(self, conn: sqlite3.Connection, cfg: Config, *, now: int, force: bool = False,
+                    feeds: bool = True) -> int: ...
 
     def publish_config(self, conn: sqlite3.Connection, cfg: Config) -> bool: ...
 
@@ -125,18 +124,17 @@ def delete_record(ctx: ChangeContext, record_id: int) -> dict:
 
 # --- firewall policy ------------------------------------------------------------------------------
 
-def _publish_rpz(ctx: ChangeContext, *, force: bool = False) -> None:
+def _publish_rpz(ctx: ChangeContext, *, force: bool = False, feeds: bool = False) -> None:
+    """Rewrite the rules zone; feeds=True also the feeds zone (about 500,000 names, tens of seconds).
+
+    Only feed categories and the downloaded lists shape the feeds zone. Custom rules live in the
+    rules zone, which BIND consults first, so changing them never needs the feeds zone rebuilt."""
     if ctx.bind is not None:
-        ctx.bind.publish_rpz(ctx.conn, ctx.cfg, now=ctx.now, force=force)
+        ctx.bind.publish_rpz(ctx.conn, ctx.cfg, now=ctx.now, force=force, feeds=feeds)
 
 
 def category_view(conn: sqlite3.Connection, key: str) -> dict:
     return next(c for c in policies.list_categories(conn) if c["key"] == key)
-
-
-def ml_view(conn: sqlite3.Connection) -> dict:
-    return {"threshold": float(settings.get(conn, "ml_threshold")), "auto_block": category_view(conn, "ml")["enabled"],
-            "model": MODEL_NAME}
 
 
 def create_rule(ctx: ChangeContext, payload: Mapping) -> dict:
@@ -170,13 +168,20 @@ def _device(value: object) -> str:
 
 
 def create_device_rule(ctx: ChangeContext, payload: Mapping) -> dict:
+    """A block or allow rule for one device or subnet; {"everything": true} blocks every name for it."""
     client = _device(payload.get("client"))
-    domain = normalize_domain(payload.get("domain"))
+    action = validate_choice(payload.get("action") or "block", ("block", "allow"), "action", "Action")
+    if payload.get("everything") is True:
+        if action != "block":
+            raise ValidationError("Only a block rule can cover the whole Internet", "action")
+        domain = "*"
+    else:
+        domain = normalize_domain(payload.get("domain"))
     category = validate_choice(payload.get("category") or "other", CATEGORY_BY_KEY, "category", "Category")
     note = " ".join(str(payload.get("note") or "").split())[:MAX_NOTE]
     rule = policies.create_device_rule(ctx.conn, client=client, domain=domain, category=category, note=note,
-                                       username=ctx.actor, now=ctx.now)
-    _audit(ctx, "device_rule.create", f"block {domain} for {client}")
+                                       username=ctx.actor, now=ctx.now, action=action)
+    _audit(ctx, "device_rule.create", f"{action} {'EVERYTHING' if domain == '*' else domain} for {client}")
     if ctx.bind is not None:
         ctx.bind.publish_devices(ctx.conn, ctx.cfg, now=ctx.now)
     return rule
@@ -184,29 +189,75 @@ def create_device_rule(ctx: ChangeContext, payload: Mapping) -> dict:
 
 def delete_device_rule(ctx: ChangeContext, rule_id: int) -> dict:
     rule = policies.delete_device_rule(ctx.conn, rule_id)
-    _audit(ctx, "device_rule.delete", f"block {rule['domain']} for {rule['client']}")
+    _audit(ctx, "device_rule.delete", f"{rule['action']} {rule['domain']} for {rule['client']}")
     if ctx.bind is not None:
         ctx.bind.publish_devices(ctx.conn, ctx.cfg, now=ctx.now)
     return {"deleted": rule_id}
 
 
+def _service_target(payload: Mapping):
+    service = SERVICE_BY_KEY.get(str(payload.get("service") or ""))
+    if service is None:
+        raise ValidationError("Choose a service", "service")
+    client = _device(payload.get("client")) if payload.get("client") else None  # None = everyone
+    return service, client
+
+
+def apply_service(ctx: ChangeContext, payload: Mapping) -> dict:
+    """Block or allow every domain of a ready-made service, for everyone or for one device / subnet."""
+    service, client = _service_target(payload)
+    action = validate_choice(payload.get("action") or "block", ("block", "allow"), "action", "Action")
+    note = f"Service: {service.name}"
+    known = policies.devices(ctx.conn)
+    if client and client not in known and len(known) >= policies.MAX_DEVICES:
+        raise ValidationError(f"At most {policies.MAX_DEVICES} devices can have their own rules", "client")
+    added, skipped = [], []
+    for domain in service.domains:
+        try:
+            if client:
+                policies.create_device_rule(ctx.conn, client=client, domain=domain, category=service.category,
+                                            note=note, username=ctx.actor, now=ctx.now, action=action)
+            else:
+                policies.create_rule(ctx.conn, domain=domain, action=action, category=service.category,
+                                     note=note, username=ctx.actor, now=ctx.now)
+            added.append(domain)
+        except ValidationError:  # already has a rule: keep the existing one
+            skipped.append(domain)
+    _audit(ctx, "service.apply", f"{action} {service.name} for {client or 'everyone'} ({len(added)} rules)")
+    _publish_service(ctx, client)
+    return {"service": service.key, "action": action, "client": client, "added": added, "skipped": skipped}
+
+
+def remove_service(ctx: ChangeContext, payload: Mapping) -> dict:
+    """Delete the rules a service added (matched by its domains and note) for everyone or for one device."""
+    service, client = _service_target(payload)
+    note = f"Service: {service.name}"
+    marks = ",".join("?" * len(service.domains))
+    with ctx.conn:
+        if client:
+            removed = ctx.conn.execute(
+                f"DELETE FROM device_rules WHERE client = ? AND note = ? AND domain IN ({marks})",
+                (client, note, *service.domains)).rowcount
+        else:
+            removed = ctx.conn.execute(f"DELETE FROM custom_rules WHERE note = ? AND domain IN ({marks})",
+                                       (note, *service.domains)).rowcount
+    _audit(ctx, "service.remove", f"{service.name} for {client or 'everyone'} ({removed} rules)")
+    _publish_service(ctx, client)
+    return {"service": service.key, "client": client, "removed": removed}
+
+
+def _publish_service(ctx: ChangeContext, client: str | None) -> None:
+    if client is None:
+        _publish_rpz(ctx)
+    elif ctx.bind is not None:
+        ctx.bind.publish_devices(ctx.conn, ctx.cfg, now=ctx.now)
+
+
 def set_category(ctx: ChangeContext, key: str, enabled: bool) -> dict:
     policies.set_category_enabled(ctx.conn, key, enabled)
     _audit(ctx, "category.toggle", f"{key} -> {'on' if enabled else 'off'}")
-    _publish_rpz(ctx)
+    _publish_rpz(ctx, feeds=key in FEED_CATEGORIES)  # "other" is in the rules zone
     return category_view(ctx.conn, key)
-
-
-def update_ml(ctx: ChangeContext, payload: Mapping) -> dict:
-    threshold = payload.get("threshold")
-    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not ML_MIN <= threshold <= ML_MAX:
-        raise ValidationError(f"Threshold must be a number between {ML_MIN} and {ML_MAX}", "threshold")
-    auto_block = validate_bool(payload, "auto_block", "Auto-block")
-    settings.put(ctx.conn, "ml_threshold", round(float(threshold), 2))
-    policies.set_category_enabled(ctx.conn, "ml", auto_block)  # the ML category is the auto-block switch
-    _audit(ctx, "ml.update", f"threshold {threshold:.2f}, auto-block {'on' if auto_block else 'off'}")
-    _publish_rpz(ctx)
-    return ml_view(ctx.conn)
 
 
 def sync_feeds(ctx: ChangeContext, rng: random.Random, fetch: feeds.Fetch | None = None) -> dict:
@@ -216,7 +267,7 @@ def sync_feeds(ctx: ChangeContext, rng: random.Random, fetch: feeds.Fetch | None
     else:
         results = feeds.sync(ctx.conn, now=ctx.now, fetch=fetch or feeds.download)
         synced, failed = sum(result.ok for result in results), [result.category for result in results if not result.ok]
-        _publish_rpz(ctx, force=True)
+        _publish_rpz(ctx, force=True, feeds=True)
     _audit(ctx, "feeds.sync", f"{synced} feeds" + (f", failed: {', '.join(failed)}" if failed else ""))
     return {"synced": synced, "failed": failed, "categories": policies.list_categories(ctx.conn)}
 
@@ -256,6 +307,28 @@ def update_settings(ctx: ChangeContext, payload: Mapping) -> dict:
         raise
     _audit(ctx, "settings.update", ", ".join(values))
     return settings.get_many(ctx.conn, SETTINGS_KEYS)
+
+
+def set_protection(ctx: ChangeContext, payload: Mapping) -> dict:
+    """The master switch. Off: Sentinel keeps answering every lookup but blocks nothing (BIND runs without its
+    response policy, so rules, feeds and device rules all pause); on: they apply again within seconds."""
+    enabled = validate_bool(payload, "enabled", "Protection")
+    if settings.protection(ctx.conn)["enabled"] == enabled:
+        return settings.protection(ctx.conn)  # already so: keep "since" (when it really changed)
+    previous = settings.get(ctx.conn, "protection")
+    settings.put(ctx.conn, "protection", {"enabled": enabled, "since": ctx.now, "by": ctx.actor})
+    detail = "blocking resumed" if enabled else "nothing is blocked for any device"
+    try:
+        if ctx.bind is not None:
+            ctx.bind.publish_config(ctx.conn, ctx.cfg)
+    except BindError as error:
+        if error.stage == "check":
+            settings.put(ctx.conn, "protection", previous)  # BIND refused it: keep the configuration that works
+        else:
+            _audit(ctx, "protection.on" if enabled else "protection.off", detail)  # saved; only the reload failed
+        raise
+    _audit(ctx, "protection.on" if enabled else "protection.off", detail)
+    return settings.protection(ctx.conn)
 
 
 def sign_zone(ctx: ChangeContext) -> dict:

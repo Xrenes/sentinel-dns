@@ -13,7 +13,7 @@ from ..policy import PolicySnapshot
 from . import settings
 
 _RULE_COLUMNS = "id, domain, action, category, note, created_by, created_at"
-_DEVICE_RULE_COLUMNS = "id, client, domain, category, note, created_by, created_at"
+_DEVICE_RULE_COLUMNS = "id, client, domain, action, category, note, created_by, created_at"
 MAX_DEVICES = 8  # each device gets its own BIND view, which loads its own copy of the feeds zone
 SYNC_AGE_SECONDS = 2 * 3600
 MAX_CACHED_SNAPSHOTS = 8
@@ -25,7 +25,7 @@ _SIGNATURE = (
     "(SELECT COUNT(*) || ':' || IFNULL(MAX(id), 0) FROM device_rules), "
     "(SELECT group_concat(key || ':' || enabled, ',') FROM (SELECT key, enabled FROM categories ORDER BY key)), "
     "(SELECT group_concat(name, ',') FROM (SELECT name FROM zones ORDER BY name)), "
-    "(SELECT value FROM settings WHERE key = 'ml_threshold')"
+    "(SELECT value FROM settings WHERE key = 'protection')"
 )
 _SNAPSHOT_LOCK = threading.Lock()
 _SNAPSHOTS: dict[str, tuple[tuple, PolicySnapshot]] = {}
@@ -48,7 +48,6 @@ def ensure_categories(conn: sqlite3.Connection, *, demo: bool, now: int) -> None
 def list_categories(conn: sqlite3.Connection) -> list[dict]:
     state = {row["key"]: row for row in conn.execute("SELECT * FROM categories")}
     dynamic = {
-        "ml": conn.execute("SELECT COUNT(DISTINCT domain) FROM query_log WHERE source = 'ml'").fetchone()[0],
         "other": conn.execute("SELECT COUNT(*) FROM custom_rules WHERE action = 'block'").fetchone()[0],
     }
     return [
@@ -62,6 +61,23 @@ def list_categories(conn: sqlite3.Connection) -> list[dict]:
         for c in CATEGORIES
         if c.key in state
     ]
+
+
+def category_domains(conn: sqlite3.Connection, key: str, *, search: str = "", limit: int = 100,
+                     offset: int = 0) -> dict:
+    """One page of the names a category blocks, alphabetical, optionally filtered by a substring."""
+    if key == "other":
+        source, where, params = "custom_rules", "action = 'block'", []
+    else:
+        source, where, params = "blocklist", "category = ?", [key]
+    if search:
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        where += " AND domain LIKE ? ESCAPE '\\'"
+        params.append(f"%{escaped}%")
+    total = conn.execute(f"SELECT COUNT(*) FROM {source} WHERE {where}", params).fetchone()[0]
+    rows = conn.execute(f"SELECT domain FROM {source} WHERE {where} ORDER BY domain LIMIT ? OFFSET ?",
+                        [*params, limit, offset]).fetchall()
+    return {"key": key, "total": total, "offset": offset, "domains": [row[0] for row in rows]}
 
 
 def set_category_enabled(conn: sqlite3.Connection, key: str, enabled: bool) -> None:
@@ -173,19 +189,20 @@ def get_device_rule(conn: sqlite3.Connection, rule_id: int) -> dict | None:
 
 
 def create_device_rule(conn: sqlite3.Connection, *, client: str, domain: str, category: str, note: str,
-                       username: str, now: int) -> dict:
+                       username: str, now: int, action: str = "block") -> dict:
     known = devices(conn)
     if client not in known and len(known) >= MAX_DEVICES:
         raise ValidationError(f"At most {MAX_DEVICES} devices can have their own rules", "client")
     try:
         with conn:
             cursor = conn.execute(
-                "INSERT INTO device_rules (client, domain, category, note, created_by, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (client, domain, category, note, username, now),
+                "INSERT INTO device_rules (client, domain, action, category, note, created_by, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (client, domain, action, category, note, username, now),
             )
     except sqlite3.IntegrityError:
-        raise ValidationError(f"'{domain}' is already blocked for {client}", "domain") from None
+        what = "the whole Internet" if domain == "*" else f"'{domain}'"
+        raise ValidationError(f"{client} already has a rule for {what}", "domain") from None
     rule = get_device_rule(conn, cursor.lastrowid)
     if rule is None:
         raise NotFoundError("Rule was not saved")
@@ -207,7 +224,7 @@ def _database_key(conn: sqlite3.Connection) -> str:
 
 def load_snapshot(conn: sqlite3.Connection) -> PolicySnapshot:
     """The current policy. Real feeds hold hundreds of thousands of names, so the snapshot is reused (across
-    connections and threads) until a list, rule, category switch, local zone or the ML threshold changes."""
+    connections and threads) until a list, rule, category switch or local zone changes."""
     key, signature = _database_key(conn), tuple(conn.execute(_SIGNATURE).fetchone())
     with _SNAPSHOT_LOCK:
         cached = _SNAPSHOTS.get(key)
@@ -224,17 +241,22 @@ def load_snapshot(conn: sqlite3.Connection) -> PolicySnapshot:
 
 def _read_snapshot(conn: sqlite3.Connection) -> PolicySnapshot:
     rules = conn.execute("SELECT domain, action, category FROM custom_rules").fetchall()
-    enabled = frozenset(row["key"] for row in conn.execute("SELECT key FROM categories WHERE enabled = 1"))
+    enabled = frozenset(row["key"] for row in conn.execute("SELECT key FROM categories WHERE enabled = 1")
+                        if row["key"] in CATEGORY_BY_KEY)  # a category this version no longer has blocks nothing
     per_device: dict[str, dict[str, str]] = {}
-    for row in conn.execute("SELECT client, domain, category FROM device_rules"):
-        per_device.setdefault(row["client"], {})[row["domain"]] = row["category"]
+    allow_device: dict[str, set[str]] = {}
+    for row in conn.execute("SELECT client, domain, action, category FROM device_rules"):
+        if row["action"] == "allow":
+            allow_device.setdefault(row["client"], set()).add(row["domain"])
+        else:
+            per_device.setdefault(row["client"], {})[row["domain"]] = row["category"]
     return PolicySnapshot(
         device_rules=per_device,
+        device_allow={client: frozenset(names) for client, names in allow_device.items()},
         enabled=enabled,
         blocklist={row["domain"]: row["category"] for row in conn.execute("SELECT domain, category FROM blocklist")},
         block_rules={row["domain"]: row["category"] for row in rules if row["action"] == "block"},
         allow_rules=frozenset(row["domain"] for row in rules if row["action"] == "allow"),
         local_zones=tuple(row["name"] for row in conn.execute("SELECT name FROM zones")),
-        ml_threshold=float(settings.get(conn, "ml_threshold")),
-        ml_auto_block="ml" in enabled,  # the ML category switch is the single source of truth
+        protection=settings.protection_on(settings.get(conn, "protection")),
     )

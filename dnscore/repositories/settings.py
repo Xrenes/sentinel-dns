@@ -6,13 +6,25 @@ import sqlite3
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+PRIVATE_NETWORKS = (
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "fc00::/7",
+    "fe80::/10",
+)
+
 DEFAULTS: dict[str, Any] = {
     "forwarders": ["1.1.1.1", "8.8.8.8"],
-    "acl": ["127.0.0.0/8", "192.168.56.0/24"],
+    # Every private (RFC 1918 / ULA / link-local) network, so home and office LANs on any
+    # subnet or Wi-Fi band can resolve out of the box. Public addresses stay refused.
+    "acl": list(PRIVATE_NETWORKS),
     "retention_days": 7,
     "rrl_rps": 20,
     "anonymize_clients": False,
-    "ml_threshold": 0.85,
+    # The master switch: off = Sentinel still answers every lookup but blocks nothing (no response policy)
+    "protection": {"enabled": True},
 }
 
 _UPSERT = (
@@ -30,6 +42,18 @@ def get(conn: sqlite3.Connection, key: str, default: Any = None) -> Any:
 
 def get_many(conn: sqlite3.Connection, keys: Iterable[str]) -> dict[str, Any]:
     return {key: get(conn, key) for key in keys}
+
+
+def protection_on(value: Any) -> bool:
+    """Whether a stored "protection" value means on (anything but an explicit off keeps protecting)."""
+    return not (isinstance(value, Mapping) and value.get("enabled") is False)
+
+
+def protection(conn: sqlite3.Connection) -> dict[str, Any]:
+    """The master switch: {"enabled", "since" (when it last changed), "by" (who changed it)}."""
+    value = get(conn, "protection")
+    stored = value if isinstance(value, Mapping) else {}
+    return {"enabled": protection_on(value), "since": stored.get("since"), "by": stored.get("by")}
 
 
 def put(conn: sqlite3.Connection, key: str, value: Any) -> None:

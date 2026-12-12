@@ -4,12 +4,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 SEVERITIES = ("critical", "high", "medium", "low")
-SOURCE_LABELS = {"feed": "Threat Intel", "policy": "Policy Rule", "ml": "ML Detector"}
+SOURCE_LABELS = {"feed": "Threat Intel", "policy": "Policy Rule"}
 RECORD_TYPES = {
-    "forward": ("A", "AAAA", "CNAME", "MX", "TXT", "NS"),
+    "forward": ("A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA"),
     "reverse": ("PTR", "NS"),
 }
-QUERY_TYPES = ("A", "AAAA", "CNAME", "MX", "TXT", "NS", "PTR", "SOA")
+QUERY_TYPES = ("A", "AAAA", "CNAME", "MX", "TXT", "NS", "PTR", "SOA", "SRV", "CAA", "DNSKEY", "DS")
+PRIORITY_TYPES = ("MX", "SRV")  # rdata starts with the priority column
 
 
 @dataclass(frozen=True)
@@ -40,14 +41,12 @@ CATEGORIES: tuple[Category, ...] = (
              "Adult content (lab policy category)", "StevenBlack · porn", 46_551),
     Category("gaming", "Gaming", "#4ade80", "low",
              "Online gaming and gambling (lab policy category)", "StevenBlack · gambling", 4_219),
-    Category("ml", "ML-Detected", "#a78bfa", "high",
-             "Algorithmically generated domains flagged by the ML detector", "Sentinel ML Detector"),
     Category("other", "Other", "#d1d5db", "low",
              "Custom block rules created by administrators", "Custom rules"),
 )
 
 CATEGORY_BY_KEY = {category.key: category for category in CATEGORIES}
-FEED_CATEGORIES = tuple(c.key for c in CATEGORIES if c.key not in ("ml", "other"))
+FEED_CATEGORIES = tuple(c.key for c in CATEGORIES if c.key != "other")
 
 
 def get_category(key: str | None) -> Category:
@@ -59,9 +58,39 @@ def category_view(key: str | None) -> dict[str, str]:
     return {"key": category.key, "name": category.name, "color": category.color}
 
 
-def ml_severity(confidence: float) -> str:
-    if confidence >= 0.97:
-        return "critical"
-    if confidence >= 0.9:
-        return "high"
-    return "medium"
+
+@dataclass(frozen=True)
+class Service:
+    key: str
+    name: str
+    category: str
+    domains: tuple[str, ...]
+
+
+# Ready-made domain lists for one-click blocking. DNS sees only server names, so a service is blocked whole:
+# a part of an app (e.g. Facebook Reels) shares its servers with the rest of the app and cannot be singled out.
+SERVICES: tuple[Service, ...] = (
+    Service("facebook", "Facebook & Messenger", "social",
+            ("facebook.com", "fb.com", "fbcdn.net", "facebook.net", "fbsbx.com", "messenger.com", "m.me")),
+    Service("instagram", "Instagram", "social", ("instagram.com", "cdninstagram.com", "ig.me")),
+    Service("tiktok", "TikTok", "social",
+            ("tiktok.com", "tiktokv.com", "tiktokcdn.com", "tiktokcdn-us.com", "byteoversea.com", "ibytedtos.com",
+             "musical.ly")),
+    Service("youtube", "YouTube", "social",
+            ("youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "youtube-nocookie.com",
+             "youtubei.googleapis.com")),
+    Service("whatsapp", "WhatsApp", "social", ("whatsapp.com", "whatsapp.net", "wa.me")),
+    Service("telegram", "Telegram", "social", ("telegram.org", "t.me", "telegram.me")),
+    Service("snapchat", "Snapchat", "social", ("snapchat.com", "sc-cdn.net", "snapkit.com", "snap-dev.net")),
+    Service("x", "X (Twitter)", "social", ("x.com", "twitter.com", "twimg.com", "t.co")),
+    Service("reddit", "Reddit", "social", ("reddit.com", "redd.it", "redditmedia.com", "redditstatic.com")),
+    Service("discord", "Discord", "social",
+            ("discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media")),
+    Service("netflix", "Netflix", "other",
+            ("netflix.com", "nflxvideo.net", "nflximg.net", "nflxext.com", "nflxso.net")),
+    Service("twitch", "Twitch", "gaming", ("twitch.tv", "ttvnw.net", "jtvnw.net")),
+    Service("roblox", "Roblox", "gaming", ("roblox.com", "rbxcdn.com")),
+    Service("steam", "Steam", "gaming",
+            ("steampowered.com", "steamcommunity.com", "steamstatic.com", "steamcontent.com")),
+)
+SERVICE_BY_KEY = {service.key: service for service in SERVICES}

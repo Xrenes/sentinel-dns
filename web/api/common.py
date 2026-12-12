@@ -1,6 +1,7 @@
 """JSON envelope helpers, request parsing and error mapping shared by the API modules."""
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from flask import jsonify, request
@@ -16,6 +17,8 @@ from dnscore.validators import validate_int
 from ..auth import require_user
 from ..security import RateLimited
 from ..state import app_state, bind_sync, get_db
+
+logger = logging.getLogger(__name__)
 
 
 def ok(data: Any = None, *, meta: dict | None = None, status: int = 200):
@@ -83,4 +86,6 @@ def handle_busy(error: HashingBusy):
 
 def handle_bind_error(error: BindError):
     """A file BIND rejects is the request's fault (422); a failed reload means saved but not live yet (502)."""
+    # %r keeps CR/LF from the tool's output out of the log as real line breaks
+    logger.warning("BIND change failed at %s: %s %r: %r", error.stage, request.method, request.path, str(error))
     return fail(str(error), 422 if error.stage == "check" else 502)

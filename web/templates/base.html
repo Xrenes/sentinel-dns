@@ -1,5 +1,7 @@
 {% from "macros.html" import icon, stylesheets %}
 {% set current = nav | selectattr('key', 'equalto', page) | first %}
+{% set active = nav_key or page %}
+{% set guard_on = protection.enabled if protection is defined else true %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -21,13 +23,13 @@
     <nav class="nav" aria-label="Main">
       <div class="nav-label">CONTROL PANEL</div>
       {% for item in nav %}
-      <a class="nav-item{% if item.key == page %} is-active{% endif %}" href="{{ item.path }}" title="{{ item.label }}"
-         {% if item.key == page %}aria-current="page"{% endif %}>
+      <a class="nav-item{% if item.key == active %} is-active{% endif %}" href="{{ item.path }}" title="{{ item.label }}"
+         {% if item.key == active %}aria-current="page"{% endif %}>
         {{ icon(item.icon, 'nav-icon') }}<span class="nav-text">{{ item.label | upper }}</span>
       </a>
       {% endfor %}
     </nav>
-    <div class="sidebar-foot"><span class="nav-text">BIND • ML • FEEDS</span></div>
+    <div class="sidebar-foot"><a class="nav-help" href="{{ url_for('views.help') }}" title="Help & documentation"{% if page == 'help' %} aria-current="page"{% endif %}>{{ icon('circle-help', 'icon-sm') }}<span class="nav-text">Help</span></a><span class="nav-text">BIND • DNSSEC • FEEDS</span></div>
   </aside>
   <div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
 
@@ -38,6 +40,15 @@
       </button>
       <h1 class="page-title">{{ title }}</h1>
       <div class="topbar-right">
+        <button class="guard-switch{% if not guard_on %} is-off{% endif %}" id="protection-switch" type="button" role="switch"
+                aria-checked="{{ 'true' if guard_on else 'false' }}"{% if user.role != 'admin' %} disabled{% endif %}
+                title="{% if user.role != 'admin' %}Only an administrator can turn protection on or off{% elif guard_on %}Click to turn protection OFF for every device{% else %}Click to turn protection back ON{% endif %}">
+          <span class="guard-track"><span class="guard-thumb"></span></span>
+          <span class="guard-label">
+            <span class="guard-state" id="protection-state">PROTECTION {{ 'ON' if guard_on else 'OFF' }}</span>
+            <span class="guard-sub" id="protection-sub">{{ 'blocking threats & ads' if guard_on else 'nothing is blocked' }}</span>
+          </span>
+        </button>
         <span class="status-pill" id="status-pill"><span class="dot dot-blue pulse"></span><span id="status-text">ACTIVE</span></span>
         <span class="clock" id="clock" aria-label="Server time">--:--:--</span>
         <span class="user-chip" title="Signed in as {{ user.username }}">
@@ -51,6 +62,14 @@
       </div>
     </header>
 
+    <div class="guard-banner" id="protection-banner" role="alert"{% if guard_on %} hidden{% endif %}>
+      {{ icon('shield-off') }}
+      <span class="guard-banner-text"><strong>Protection is OFF.</strong>
+        Sentinel still answers every lookup, but it blocks nothing: threats, ads, your rules and cut-off devices all get through.
+        <span class="guard-banner-since" id="protection-since"></span></span>
+      {% if user.role == 'admin' %}<button class="btn btn-primary" type="button" id="protection-resume">{{ icon('shield-check', 'icon-sm') }}<span>Turn protection ON</span></button>{% endif %}
+    </div>
+
     <main class="content" id="content">
       {% block content %}{% endblock %}
     </main>
@@ -59,7 +78,7 @@
       <span class="footer-left">
         <span class="footer-name">{{ app_name | upper }} DNS FIREWALL - NETWORK PROTECTION SYSTEM</span>
         {% if demo_mode %}<span class="mode-tag" title="Traffic is simulated because BIND is not attached">DEMO DATA</span>
-        {% else %}<span class="mode-tag" title="Changes are not applied to named yet - BIND integration pending">BIND · READ-ONLY</span>{% endif %}
+        {% else %}<span class="mode-tag" title="Connected to the real BIND 9 server: every change is checked and applied with rndc">BIND · LIVE</span>{% endif %}
       </span>
       <span class="footer-right">LAST UPDATE: <span id="last-update">—</span></span>
     </footer>
@@ -68,7 +87,7 @@
 
 <div class="toast-stack" id="toasts" aria-live="polite"></div>
 <div class="modal-root" id="modal-root" hidden></div>
-<script type="application/json" id="app-context">{{ {"page": page, "user": user.username, "role": user.role, "demo": demo_mode, "must_change": user.must_change_password, "icons": asset('img/icons.svg')} | tojson }}</script>
+<script type="application/json" id="app-context">{{ {"page": page, "user": user.username, "role": user.role, "demo": demo_mode, "must_change": user.must_change_password, "icons": asset('img/icons.svg'), "protection": protection if protection is defined else none, "device": device_ip if device_ip is defined else none} | tojson }}</script>
 {% block scripts %}{% endblock %}
 <script type="module" src="{{ asset('js/pages/' ~ page ~ '.js') }}"></script>
 </body>

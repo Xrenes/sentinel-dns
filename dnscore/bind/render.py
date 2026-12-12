@@ -9,15 +9,16 @@ import hashlib
 import ipaddress
 import re
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
 from ..catalog import FEED_CATEGORIES
 from ..config import BindLayout, Config
-from ..policy import candidate_names, is_local
-from ..repositories import policies
+from ..policy import candidate_names
+from ..repositories.settings import protection_on
 from ..validators import normalize_domain
 from ..zonefile import ZoneMeta, soa_rdata
 
@@ -56,6 +57,16 @@ def _listen(port: int) -> str:
     return f"    listen-on port {port} {{ any; }};\n    listen-on-v6 port {port} {{ any; }};\n"
 
 
+def _response_policy(layout: BindLayout, protection: object) -> str:
+    """The firewall: administrator rules first (their allow rules win), then the large feeds zone.
+    min-update-interval: apply firewall changes within seconds (BIND's default batches them for 60 s).
+    Protection switched off: no response policy, so named answers every name (the zones stay loaded)."""
+    if not protection_on(protection):
+        return "    // protection is switched off: no response policy, nothing is blocked\n"
+    return (f'    response-policy {{ zone "{normalize_domain(layout.rpz_zone)}"; '
+            f'zone "{normalize_domain(layout.rpz_feeds_zone)}"; }} qname-wait-recurse no min-update-interval 5;\n')
+
+
 def _options_block(settings: Mapping[str, Any], layout: BindLayout) -> str:
     forwarders = " ".join(f"{address};" for address in _addresses(settings["forwarders"]))
     return (
@@ -79,10 +90,7 @@ def _options_block(settings: Mapping[str, Any], layout: BindLayout) -> str:
         "        window 5;\n"
         "        exempt-clients { 127.0.0.1; ::1; };\n"
         "    };\n"
-        # rules and ML detections first (their allow rules win), then the large feeds zone;
-        # min-update-interval: apply firewall changes within seconds (BIND's default batches them for 60 s)
-        f'    response-policy {{ zone "{normalize_domain(layout.rpz_zone)}"; '
-        f'zone "{normalize_domain(layout.rpz_feeds_zone)}"; }} qname-wait-recurse no min-update-interval 5;\n'
+        f"{_response_policy(layout, settings.get('protection'))}"
         "};\n"
     )
 
@@ -145,12 +153,17 @@ def _view(name: str, match: Iterable[str], body: Iterable[str]) -> str:
     return f'view "{name}" {{\n    match-clients {{ {" ".join(f"{m};" for m in match)} }};\n{inner}\n}};\n'
 
 
-def render_zones(cfg: Config, devices: Iterable[str] = ()) -> str:
+def render_zones(cfg: Config, devices: Iterable[str] = (), *, protection: bool = True) -> str:
     """zones.conf: the DNSSEC policy (separate KSK and ZSK), the two lab zones and the two response-policy zones.
 
-    With device rules, every zone lives in views: the "lab" view serves everyone else, and each device gets a
-    view whose response policy checks its own zone first. The lab zones are shared with in-view; BIND does not
-    allow that for response-policy zones, so each view loads the (read-only) policy files itself.
+    Every zone lives in views, even without device rules: the "lab" view serves everyone (everyone else once
+    devices have rules), and each device gets a view whose response policy checks its own zone first. Keeping
+    the "lab" view at all times lets named reuse its loaded zones when a device view comes or goes; switching
+    between no views and views moved every zone into a new view, so named reloaded them all and the threat
+    feeds (about 500,000 names) stopped blocking for everyone for a few seconds (measured on the lab server).
+    The lab zones are shared with in-view; BIND does not allow that for response-policy zones, so each view
+    loads the (read-only) policy files itself. protection=False (the master switch is off) leaves the views
+    without a response policy: their zones stay loaded, so switching back on is a quick reconfig.
     """
     layout = cfg.bind
     forward, reverse, rpz, feeds = (normalize_domain(name) for name in
@@ -162,6 +175,7 @@ def render_zones(cfg: Config, devices: Iterable[str] = ()) -> str:
         "        ksk lifetime unlimited algorithm ecdsap256sha256;\n"
         "        zsk lifetime P90D algorithm ecdsap256sha256;\n"
         "    };\n"
+        "    nsec3param iterations 0 optout no salt-length 0;\n"  # NSEC3: denial without zone walking
         "    signatures-refresh P5D;\n"
         "    signatures-validity P14D;\n"
         "    signatures-validity-dnskey P14D;\n"
@@ -177,14 +191,14 @@ def render_zones(cfg: Config, devices: Iterable[str] = ()) -> str:
         _zone_statement(rpz, layout.zone_path(rpz).as_posix(), private),
         _zone_statement(feeds, layout.zone_path(feeds).as_posix(), private),
     )
-    if not clients:
-        return "\n".join((HEADER, policy, *lab_zones, *policy_zones))
     views = [_view(MAIN_VIEW, [*(f"!{c}" for c in clients), "any"], [*lab_zones, *policy_zones])]
     for client in clients:
         own = device_zone(layout, client)
+        policy_line = (f'response-policy {{ zone "{own}"; zone "{rpz}"; zone "{feeds}"; }} '
+                       "qname-wait-recurse no min-update-interval 5;\n" if protection
+                       else "// protection is switched off: no response policy\n")
         views.append(_view(device_view(client), [client], [
-            f'response-policy {{ zone "{own}"; zone "{rpz}"; zone "{feeds}"; }} '
-            "qname-wait-recurse no min-update-interval 5;\n",
+            policy_line,
             f'zone "{forward}" {{ in-view "{MAIN_VIEW}"; }};\n',
             f'zone "{reverse}" {{ in-view "{MAIN_VIEW}"; }};\n',
             *policy_zones,
@@ -193,38 +207,68 @@ def render_zones(cfg: Config, devices: Iterable[str] = ()) -> str:
     return "\n".join((HEADER, policy, *views))
 
 
+# The zone builders read only the rows they need: the feed lists hold hundreds of thousands of names, and a
+# rule change must not wait for them (it rewrites the small rules zone only).
+
+def _local_test(conn: sqlite3.Connection) -> Callable[[str], bool]:
+    """is_local for many names at once: one C-level suffix check per name (names are stored normalised)."""
+    zones = frozenset(row[0].lower().rstrip(".") for row in conn.execute("SELECT name FROM zones"))
+    suffixes = tuple("." + zone for zone in zones)
+    return lambda name: name in zones or name.endswith(suffixes)
+
+
+def _listed_parent(name: str, listed: AbstractSet[str]) -> bool:
+    """Whether a parent of `name` (never the bare TLD) is listed: `candidate_names(name)[1:]`, without lists."""
+    dot = name.find(".")
+    while dot != -1:
+        parent = name[dot + 1:]
+        if "." not in parent:
+            return False
+        if parent in listed:
+            return True
+        dot = name.find(".", dot + 1)
+    return False
+
+
 def rpz_entries(conn: sqlite3.Connection) -> RpzEntries:
-    """The rules zone: administrator rules and ML detections, as dnscore.policy.evaluate decides them.
+    """The rules zone: administrator rules, as dnscore.policy.evaluate decides them.
 
     Allow rules win and local zones are skipped. Downloaded feeds live in the feeds zone (feed_entries),
     which BIND consults after this one, so an allow rule here also overrides the feeds.
     """
-    snapshot = policies.load_snapshot(conn)
-    zones = snapshot.local_zones
-    allowed = {name for name in snapshot.allow_rules if not is_local(name, zones)}
-    detected = {name for name, category in snapshot.blocklist.items() if category == "ml" and "ml" in snapshot.enabled}
+    local = _local_test(conn)
+    rules = conn.execute("SELECT domain, action FROM custom_rules").fetchall()
+    allowed = {row[0] for row in rules if row[1] == "allow" and not local(row[0])}
     blocked = {
-        name for name in detected | set(snapshot.block_rules)
-        if not is_local(name, zones) and not allowed.intersection(candidate_names(name))
+        name for name in (row[0] for row in rules if row[1] == "block")
+        if not local(name) and not allowed.intersection(candidate_names(name))
     }
     return RpzEntries(blocked=tuple(sorted(blocked)), allowed=tuple(sorted(allowed)))
 
 
 def device_entries(conn: sqlite3.Connection, client: str) -> RpzEntries:
-    """One device's zone: its block rules (local zones skipped). It is consulted before the shared zones."""
-    snapshot = policies.load_snapshot(conn)
-    rules = snapshot.device_rules.get(client, {})
-    blocked = {name for name in rules if not is_local(name, snapshot.local_zones)}
-    return RpzEntries(blocked=tuple(sorted(blocked)), allowed=())
+    """One device's zone: its block and allow rules (local zones skipped). It is consulted before the shared
+    zones, so a device allow (passthru) also beats the shared rules and feeds. Block '*' = everything."""
+    local = _local_test(conn)
+    rows = conn.execute("SELECT domain, action FROM device_rules WHERE client = ?", (client,)).fetchall()
+    allowed = {row[0] for row in rows if row[1] == "allow" and not local(row[0])}
+    blocked = {row[0] for row in rows if row[1] == "block" and (row[0] == "*" or not local(row[0]))}
+    if "*" in blocked:  # a cut-off device still reaches the lab's own names, as dnscore.policy decides
+        allowed |= {row[0].lower().rstrip(".") for row in conn.execute("SELECT name FROM zones")}
+    return RpzEntries(blocked=tuple(sorted(blocked)), allowed=tuple(sorted(allowed)))
 
 
 def feed_entries(conn: sqlite3.Connection) -> RpzEntries:
     """The feeds zone: names of the enabled feed categories, minus local names and names a listed parent covers."""
-    snapshot = policies.load_snapshot(conn)
-    zones = snapshot.local_zones
-    listed = {name for name, category in snapshot.blocklist.items()
-              if category in FEED_CATEGORIES and category in snapshot.enabled and not is_local(name, zones)}
-    blocked = {name for name in listed if listed.isdisjoint(candidate_names(name)[1:])}
+    enabled = {row[0] for row in conn.execute("SELECT key FROM categories WHERE enabled = 1")}
+    keys = [key for key in FEED_CATEGORIES if key in enabled]
+    if not keys:
+        return RpzEntries(blocked=(), allowed=())
+    local = _local_test(conn)
+    marks = ",".join("?" * len(keys))  # placeholders only; the keys are bound parameters
+    listed = {row[0] for row in conn.execute(f"SELECT domain FROM blocklist WHERE category IN ({marks})", keys)
+              if not local(row[0])}
+    blocked = [name for name in listed if not _listed_parent(name, listed)]
     return RpzEntries(blocked=tuple(sorted(blocked)), allowed=())
 
 
@@ -235,6 +279,7 @@ def _rpz_line(owner: str, target: str) -> str:
 def render_rpz(entries: RpzEntries, *, serial: int, forward_zone: str) -> str:
     """Response-policy zone: NXDOMAIN for blocked names and their subdomains, passthru for allow rules."""
     meta = ZoneMeta.for_zone("rpz", serial, forward_zone)
+    everything = "*" in entries.blocked  # a device cut off the Internet: one wildcard at the zone apex
     blocked = [name for name in entries.blocked if _HOSTNAME.fullmatch(name)]
     allowed = [name for name in entries.allowed if _HOSTNAME.fullmatch(name)]
     lines = [
@@ -243,6 +288,8 @@ def render_rpz(entries: RpzEntries, *, serial: int, forward_zone: str) -> str:
         "@ IN NS localhost.",
         f"; {len(blocked)} blocked names, {len(allowed)} allow rules",
     ]
+    if everything:
+        lines.append(_rpz_line("*", "."))  # every name; longer (allow) names in this zone still win
     for name in blocked:
         lines += [_rpz_line(name, "."), _rpz_line(f"*.{name}", ".")]
     for name in allowed:

@@ -1,5 +1,6 @@
 """Periodic housekeeping that runs in every mode (not only with the demo simulator):
-enforce the query-log retention setting, expire old login events and dead sessions."""
+enforce the retention setting on the query log and BIND's statistics samples, expire old login events and
+dead sessions."""
 from __future__ import annotations
 
 import logging
@@ -8,7 +9,7 @@ import threading
 from pathlib import Path
 
 from .. import db
-from ..repositories import querylog, sessions, settings, users
+from ..repositories import bindstats, querylog, sessions, settings, users
 from ..timeutil import now_ts
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,7 @@ def run_maintenance(conn: sqlite3.Connection, now: int) -> dict[str, int]:
     retention_days = int(settings.get(conn, "retention_days") or 7)
     return {
         "queries": querylog.prune(conn, now - retention_days * 86_400),
+        "bind_stats": bindstats.prune(conn, now - retention_days * 86_400),
         "logins": users.prune_logins(conn, now - LOGIN_EVENT_DAYS * 86_400),
         "sessions": sessions.prune(conn, now),
     }

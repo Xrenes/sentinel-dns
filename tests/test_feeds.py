@@ -128,12 +128,12 @@ def test_bind_mode_starts_without_sample_names_and_drops_them_from_older_install
     bootstrap.bootstrap(conn, bind_cfg, now=1)
     assert conn.execute("SELECT COUNT(*) FROM blocklist").fetchone()[0] == 0  # empty until the feeds are downloaded
     # an older install started the firewall with the demo pool's sample names
-    policies.seed_blocklist(conn, {"phishing": ["phishing-bank.net", "real-phish.example"], "ml": ["xk2j9q7vbn4zt.biz"]})
+    policies.seed_blocklist(conn, {"phishing": ["phishing-bank.net", "real-phish.example"]})
     conn.execute("UPDATE categories SET last_synced_at = 1")
     conn.commit()
     settings.put(conn, "blocklist_seeded", True)
     bootstrap.bootstrap(conn, bind_cfg, now=2)
-    assert blocklist(conn, "phishing") == ["real-phish.example"] and blocklist(conn, "ml") == ["xk2j9q7vbn4zt.biz"]
+    assert blocklist(conn, "phishing") == ["real-phish.example"]
     assert settings.get(conn, "blocklist_seeded") is None
     phishing = next(c for c in policies.list_categories(conn) if c["key"] == "phishing")
     assert phishing["domain_count"] == 1 and phishing["last_synced_at"] is None  # samples were never a real sync
@@ -150,5 +150,3 @@ def test_policy_snapshot_is_reused_until_the_policy_changes(conn):
     assert policies.load_snapshot(conn).blocklist.get("new-c2.example") == "malware"
     policies.create_rule(conn, domain="allowed.example", action="allow", category="other", note="", username="t", now=1)
     assert "allowed.example" in policies.load_snapshot(conn).allow_rules
-    settings.put(conn, "ml_threshold", 0.91)
-    assert policies.load_snapshot(conn).ml_threshold == 0.91

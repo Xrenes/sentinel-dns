@@ -116,12 +116,45 @@ def cli(ctx: click.Context) -> None:
 @click.pass_obj
 @_guard
 def status(session: Session) -> None:
-    """BIND, ML detector, threat feeds and DNSSEC at a glance."""
+    """BIND, threat feeds and DNSSEC at a glance."""
     now, cfg = now_ts(), session.cfg
     report = system_status(session.conn, mode=cfg.mode, started_at=now, now=now, zone=cfg.zone, bind=cfg.bind)
     click.echo(f"Sentinel DNS {report['version']} · mode {cfg.mode} · {report['overall'].upper()}")
+    click.echo(_protection_line(session))
     click.echo(_table(("COMPONENT", "STATE", "DETAIL"),
                       [(card["title"], card["state"], card["detail"]) for card in report["cards"]]))
+
+
+def _protection_line(session: Session) -> str:
+    state = settings.protection(session.conn)
+    if state["enabled"]:
+        return "Protection: ON (rules, threat feeds and device rules are blocking)"
+    since = f" since {_when(session, state['since'])}" if state["since"] else ""
+    return f"Protection: OFF{since} - nothing is blocked (turn on: dnsctl protection on)"
+
+
+@cli.command("acl")
+@click.argument("networks", nargs=-1)
+@click.pass_obj
+@_guard
+def acl_command(session: Session, networks: tuple[str, ...]) -> None:
+    """Show which networks may resolve Internet names, or set them (dnsctl acl 192.168.56.0/24 192.168.137.0/24)."""
+    if networks:
+        current = settings.get_many(session.conn, changes.SETTINGS_KEYS)
+        changes.update_settings(session.context(), {**current, "acl": list(networks)})
+    click.echo("Recursion allowed for: " + ", ".join(settings.get(session.conn, "acl")))
+    click.echo("(lab names are answered for everyone; other clients get REFUSED for Internet names)")
+
+
+@cli.command("protection")
+@click.argument("state", required=False, type=click.Choice(["on", "off"]))
+@click.pass_obj
+@_guard
+def protection_command(session: Session, state: str | None) -> None:
+    """Show the master switch, or turn all blocking off / back on for every device."""
+    if state is not None:
+        changes.set_protection(session.context(), {"enabled": state == "on"})
+    click.echo(_protection_line(session))
 
 
 # --- zone records ---------------------------------------------------------------------------------
@@ -140,7 +173,7 @@ def record_list(session: Session, zone: str | None, rtype: str | None) -> None:
     rows = records.list_records(session.conn, zone or session.cfg.zone)
     chosen = [row for row in rows if not rtype or row["type"] == rtype.upper()]
     click.echo(_table(("ID", "NAME", "TYPE", "VALUE", "TTL"),
-                      [(r["id"], r["name"], r["type"], f"{r['priority']} {r['value']}" if r["type"] == "MX"
+                      [(r["id"], r["name"], r["type"], f"{r['priority']} {r['value']}" if r["type"] in ("MX", "SRV")
                         else r["value"], r["ttl"]) for r in chosen]))
 
 
@@ -149,7 +182,7 @@ def record_list(session: Session, zone: str | None, rtype: str | None) -> None:
 @click.argument("name")
 @click.argument("value")
 @click.option("--ttl", type=int, help="Time to live in seconds (default 3600).")
-@click.option("--priority", type=int, help="MX priority (default 10).")
+@click.option("--priority", type=int, help="MX/SRV priority (default 10).")
 @click.option("--zone", help="Zone (default: the forward zone; PTR records need the reverse zone).")
 @click.pass_obj
 @_guard
@@ -271,7 +304,7 @@ def block_list(session: Session) -> None:
 
 @cli.group()
 def blocklist() -> None:
-    """Blocklist categories (threat feeds, ML detector)."""
+    """Blocklist categories (threat feeds)."""
 
 
 @blocklist.command("list")
@@ -378,12 +411,11 @@ def _print_result(result: dict) -> None:
         click.echo(result["error"])
     for answer in result["answers"]:
         click.echo(f"  {answer['name']}  {answer['ttl']}  {answer['type']}  {answer['value']}")
-    policy, ml = result["policy"], result["ml"]
+    policy = result["policy"]
     if policy["action"] == "blocked":
         category = (policy.get("category") or {}).get("name", "Other")
         click.echo(f"Policy: blocked by {policy['source_label']} - {policy['matched']} in {category} "
                    f"({policy['severity']}){'' if policy.get('enforced', True) else ' - not enforced by BIND yet'}")
-    click.echo(f"ML risk {ml['score']:.2f} ({ml['label']})")
 
 
 @cli.command("stats")
@@ -393,17 +425,18 @@ def _print_result(result: dict) -> None:
 def stats_command(session: Session, range_key: str | None) -> None:
     """The dashboard's numbers: today, or the last 24 hours / 7 days."""
     now, tz = now_ts(), get_zone(session.cfg.timezone)
+    latency = "Avg response (est.)" if session.cfg.mode == "bind" else "Avg response"  # from BIND's statistics
     if range_key is None:
         s = stats.summary(session.conn, now, tz=tz)
         rows = [("Queries today", s["queries_today"]), ("Blocked", s["blocked_today"]),
                 ("Allowed", f"{s['allowed_today']} ({s['allow_rate']}%)"),
-                ("Avg response", "-" if s["avg_response_ms"] is None else f"{s['avg_response_ms']} ms"),
+                (latency, "-" if s["avg_response_ms"] is None else f"{s['avg_response_ms']} ms"),
                 ("Cache hit rate", "-" if s["cache_hit_rate"] is None else f"{s['cache_hit_rate']}%")]
     else:
         k = stats.range_kpis(session.conn, range_start(range_key, now), now)
         rows = [("Queries", k["total"]), ("Blocked", f"{k['blocked']} ({k['block_rate']}%)"),
                 ("Clients", k["clients"]), ("Domains", k["domains"]),
-                ("Avg response", "-" if k["avg_ms"] is None else f"{k['avg_ms']} ms"),
+                (latency, "-" if k["avg_ms"] is None else f"{k['avg_ms']} ms"),
                 ("Cache hit rate", "-" if k["cache_rate"] is None else f"{k['cache_rate']}%")]
     click.echo(_table(("METRIC", "VALUE"), rows))
 

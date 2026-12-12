@@ -78,15 +78,15 @@ def test_initial_password_must_be_changed_first(config, conn, client):
     credentials_file.write_text("username: fresh\n", encoding="utf-8")
     assert login(client, "fresh", "initial-pass-123").status_code == 302
     api = ApiClient(client)
-    assert client.get("/analytics").headers["Location"].endswith("/users?setup=1")
-    assert client.get("/users").status_code == 200
+    assert client.get("/policies").headers["Location"].endswith("/settings?setup=1")
+    assert client.get("/settings").status_code == 200
     assert api.get("/api/dashboard").status_code == 200
     assert api.post("/api/policies/rules", json={"domain": "x.example.com", "action": "block"}).status_code == 403
     changed = api.post("/api/account/password",
                        json={"current_password": "initial-pass-123", "new_password": "a-better-secret"})
     assert changed.status_code == 200
     assert not credentials_file.exists()
-    assert client.get("/analytics").status_code == 200
+    assert client.get("/policies").status_code == 200
     assert api.get("/api/users").get_json()["data"]["me"]["must_change_password"] is False
 
 

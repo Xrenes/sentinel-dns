@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, panel_head %}
+
+{% block content %}
+<section class="kpi-grid">
+  <article class="card kpi reveal" style="--i:0">
+    <div class="kpi-label">{{ icon('monitor-smartphone', 'icon-sm') }}Devices</div>
+    <div class="kpi-value tone-blue" id="kpi-devices">0</div>
+    <div class="kpi-sub" id="kpi-devices-note">used Sentinel in the last 24 hours</div>
+  </article>
+  <article class="card kpi reveal" style="--i:1">
+    <div class="kpi-label">{{ icon('activity', 'icon-sm') }}Active now</div>
+    <div class="kpi-value tone-green" id="kpi-active">0</div>
+    <div class="kpi-sub">looked something up in the last 5 minutes</div>
+  </article>
+  <article class="card kpi reveal" style="--i:2">
+    <div class="kpi-label">{{ icon('globe', 'icon-sm') }}Lookups</div>
+    <div class="kpi-value tone-blue" id="kpi-queries">0</div>
+    <div class="kpi-sub">DNS questions from these devices</div>
+  </article>
+  <article class="card kpi reveal" style="--i:3">
+    <div class="kpi-label">{{ icon('shield', 'icon-sm') }}Blocked</div>
+    <div class="kpi-value tone-red" id="kpi-blocked">0</div>
+    <div class="kpi-sub" id="kpi-threats">0 threats</div>
+  </article>
+</section>
+
+<section class="panel section reveal" style="--i:4">
+  {% call panel_head('Devices on this network', 'monitor-smartphone') %}
+  <div class="panel-actions">
+    <div class="segmented" id="range-switch" role="tablist" aria-label="Time range">
+      <button type="button" class="is-active" data-value="24h" role="tab">24H</button>
+      <button type="button" data-value="7d" role="tab">7D</button>
+    </div>
+  </div>
+  {% endcall %}
+  <form class="filter-bar" id="device-filter" role="search">
+    <label class="input-icon filter-search">{{ icon('search') }}
+      <input class="input" name="q" placeholder="Search device name or IP…" autocomplete="off" data-search aria-label="Search devices">
+    </label>
+  </form>
+  <div class="table-wrap">
+    <table class="table device-table">
+      <thead>
+        <tr><th>Device</th><th>Status</th><th class="num">Lookups</th><th class="num">Blocked</th><th class="num">Threats</th><th class="num">Sites</th><th>Most blocked</th><th>Last seen</th><th class="actions"></th></tr>
+      </thead>
+      <tbody id="device-body"><tr><td colspan="9" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+  <p class="muted-note panel-note">Click a device for its own page: what it is doing right now, its apps and the time spent on each (estimated), sites, blocked lookups, and its controls.
+    A device appears here once it uses Sentinel as its DNS server; phones on the laptop hotspot need the DNS server set to Sentinel's address (see Help).</p>
+</section>
+{% endblock %}

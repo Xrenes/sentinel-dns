@@ -18,12 +18,13 @@ import dns.rdatatype
 import pytest
 
 from dnscore import db
-from dnscore.bind import dnssec
+from dnscore.bind import dnssec, logs
+from dnscore.bind.client import PROBE_SOURCE
 from dnscore.bind.ops import BindError
 from dnscore.bind.sync import BindSync
 from dnscore.config import BindLayout, Config
 from dnscore.repositories import policies, settings
-from dnscore.services import bootstrap, changes
+from dnscore.services import bootstrap, changes, status
 from dnscore.timeutil import now_ts
 
 pytestmark = [pytest.mark.bind,
@@ -134,6 +135,15 @@ def logged(live, *parts: str) -> bool:
     return any(all(part in line for part in parts) for line in log_lines(live))
 
 
+def test_sentinels_own_queries_come_from_the_probe_address_and_are_not_counted(live):
+    assert status.probe_bind("lab.local", server="127.0.0.1", port=DNS_PORT)
+    assert dnssec.read_state(live.layout, "lab.local")["enabled"] is not None  # the DNSSEC panel's queries
+    assert eventually(lambda: logged(live, f"{PROBE_SOURCE}#", "lab.local")), "named did not log the probe"
+    own_lines = [line for line in log_lines(live) if f" {PROBE_SOURCE}#" in line]
+    result = logs.ingest_lines(live.conn, own_lines, snapshot=policies.load_snapshot(live.conn), anonymize=False)
+    assert result.queries == 0 and result.blocked == 0 and result.own == len(own_lines) >= 2
+
+
 def test_block_rules_reach_the_response_policy_zone(live):
     changes.create_rule(context(live), {"domain": "blocked-by-test.example", "action": "block", "category": "malware"})
     published = settings.get(live.conn, "rpz_serial")
@@ -150,7 +160,8 @@ def test_block_rules_reach_the_response_policy_zone(live):
 def test_downloaded_feeds_are_enforced_and_allow_rules_still_win(live):
     policies.replace_category_list(live.conn, "malware", ["feed-blocked.example", "feed-allowed.example"],
                                    now=now_ts())
-    changes.create_rule(context(live), {"domain": "feed-allowed.example", "action": "allow"})  # publishes both zones
+    live.sync.publish_rpz(live.conn, live.cfg, now=now_ts())  # what a feed sync does after downloading the lists
+    changes.create_rule(context(live), {"domain": "feed-allowed.example", "action": "allow"})  # the rules zone only
     for zone, key in (("rpz-feeds.local", "rpz_feeds_serial"), ("rpz.local", "rpz_serial")):
         published = settings.get(live.conn, key)
         assert eventually(lambda: rpz_serial(zone) == published), f"named did not load {zone}"
@@ -215,5 +226,5 @@ def test_device_rules_block_one_device_only(live):
     assert len(live.sync.check_all(live.cfg)) == 6  # plus the device zone
 
     changes.delete_device_rule(context(live), rule["id"])
-    assert "view " not in (live.layout.conf_dir / "zones.conf").read_text(encoding="utf-8")
+    assert (live.layout.conf_dir / "zones.conf").read_text(encoding="utf-8").count("view ") == 1  # lab only
     assert eventually(lambda: answers(ask("www.lab.local", "A"), "A") == ["192.168.56.20"])

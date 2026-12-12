@@ -18,7 +18,6 @@ import dns.reversename
 
 from ..catalog import QUERY_TYPES, SOURCE_LABELS, category_view
 from ..config import BindLayout
-from ..ml import score_domain
 from ..policy import Decision, evaluate, is_local
 from ..privacy import anonymize_ip
 from ..repositories import policies, querylog, records, settings
@@ -80,7 +79,7 @@ def _blocked_outcome() -> dict:
 
 
 def _format_value(row: dict) -> str:
-    if row["type"] == "MX":
+    if row["type"] in ("MX", "SRV"):
         return f"{row['priority']} {row['value']}"
     if row["type"] == "TXT":
         return '"' + row["value"].replace('"', '\\"') + '"'
@@ -177,7 +176,10 @@ def _log(conn: sqlite3.Connection, request: QueryRequest, decision: Decision, ou
 
 
 def _bind_outcome(request: QueryRequest, layout: BindLayout, timeout: float, transport: Transport) -> dict:
-    """bind mode: named answers for real (local zones, RPZ firewall, cache and forwarders included)."""
+    """bind mode: named answers for real (local zones, RPZ firewall, cache and forwarders included).
+
+    The query leaves from the server's normal address, so BIND's log records it and the dashboard counts it
+    once, as the server's own lookup (Sentinel stores no row itself in bind mode)."""
     send = transport if layout.port == 53 else partial(_port_transport, port=layout.port)
     server = layout.server if layout.port == 53 else f"{layout.server}#{layout.port}"
     return {**_upstream_outcome(request, layout.server, timeout, send), "served_by": "bind", "server": server}
@@ -190,13 +192,17 @@ def _port_transport(query: dns.message.Message, server: str, timeout: float, *, 
     return response
 
 
+def _enforced(mode: str, decision: Decision) -> bool:
+    """bind mode: only rules and feed lists are in BIND's response-policy zones."""
+    return mode == "demo" or decision.source in ("policy", "feed")
+
+
 def run_query(conn: sqlite3.Connection, request: QueryRequest, *, mode: str, upstream: str,
               timeout: float, transport: Transport = udp_transport, log: bool = True,
               bind: BindLayout = BindLayout()) -> dict:
     snapshot = policies.load_snapshot(conn)
-    ml = score_domain(request.domain)
     started = time.perf_counter()
-    decision = evaluate(snapshot, request.domain, ml)
+    decision = evaluate(snapshot, request.domain)
     if mode == "bind":
         outcome = _bind_outcome(request, bind, timeout, transport)
     elif decision.blocked:
@@ -206,6 +212,9 @@ def run_query(conn: sqlite3.Connection, request: QueryRequest, *, mode: str, ups
     else:
         outcome = _upstream_outcome(request, upstream, timeout, transport)
     elapsed = round((time.perf_counter() - started) * 1000, 2)
+    enforced = _enforced(mode, decision)
+    if mode == "bind" and decision.blocked and enforced and outcome["rcode"] == "NXDOMAIN":
+        outcome = {**outcome, "status": "blocked"}  # named's NXDOMAIN is the firewall's answer: say so
     if log:
         _log(conn, request, decision, outcome, elapsed)
     return {
@@ -213,8 +222,33 @@ def run_query(conn: sqlite3.Connection, request: QueryRequest, *, mode: str, ups
         "domain": request.domain,
         "type": request.qtype,
         "response_ms": elapsed,
-        # bind mode: rules and feed lists are in BIND's response-policy zone; a fresh ML detection only
-        # gets there after the log ingestor has seen this query
-        "policy": {**_policy_view(decision), "enforced": mode == "demo" or decision.source in ("policy", "feed")},
-        "ml": ml.to_dict(),
+        "policy": {**_policy_view(decision), "enforced": enforced},
+    }
+
+
+def lookup_addresses(conn: sqlite3.Connection, domain: object, *, upstream: str, timeout: float,
+                     transport: Transport = udp_transport) -> dict:
+    """A name's real IPv4/IPv6 addresses plus Sentinel's verdict, for the details window.
+
+    Asks the upstream server directly (not through the firewall), so a blocked name still shows where it points.
+    """
+    name = normalize_domain(domain if isinstance(domain, str) else "")
+    snapshot = policies.load_snapshot(conn)
+    local = is_local(name, snapshot.local_zones)
+    addresses: list[dict] = []
+    errors: list[str] = []
+    for qtype in ("A", "AAAA"):
+        request = QueryRequest(domain=name, qtype=qtype, client_ip="", now=0)
+        outcome = (_local_outcome(conn, request, snapshot.local_zones) if local
+                   else _upstream_outcome(request, upstream, timeout, transport))
+        if outcome.get("error"):
+            errors.append(outcome["error"])
+        addresses += [{"type": a["type"], "value": a["value"], "ttl": a["ttl"]}
+                      for a in outcome["answers"] if a["type"] in ("A", "AAAA")]
+    return {
+        "domain": name,
+        "server": "Local zone" if local else upstream,
+        "addresses": addresses,
+        "error": errors[0] if errors and not addresses else None,
+        "policy": _policy_view(evaluate(snapshot, name)),
     }

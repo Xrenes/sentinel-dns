@@ -14,7 +14,7 @@ Department of Computer Science and Engineering, Daffodil International Universit
 
 ## Abstract
 
-We built and deployed a DNS server for a lab network on **BIND 9** (Ubuntu 24.04 LTS in a VirtualBox VM). The server is authoritative for `lab.local` and its reverse zone, **signs `lab.local` with DNSSEC** (separate KSK and ZSK, ECDSA P-256, keys and signatures managed automatically by BIND's `dnssec-policy`), resolves and **validates** external names for lab clients only, and blocks malicious or unwanted domains with a **response-policy-zone (RPZ) DNS firewall** fed by real public threat feeds (about 340,000 names in eight categories, refreshed every 6 hours), administrator rules and a lexical ML detector for machine-generated names.
+We built and deployed a DNS server for a lab network on **BIND 9** (Ubuntu 24.04 LTS in a VirtualBox VM). The server is authoritative for `lab.local` and its reverse zone, **signs `lab.local` with DNSSEC** (separate KSK and ZSK, ECDSA P-256, keys and signatures managed automatically by BIND's `dnssec-policy`, NSEC3 authenticated denial so the zone cannot be walked), resolves and **validates** external names for lab clients only, and blocks malicious or unwanted domains with a **response-policy-zone (RPZ) DNS firewall** fed by real public threat feeds (about 340,000 names in eight categories, refreshed every 6 hours) and administrator rules.
 
 Hand-editing BIND files is the main source of DNS outages, so we added a management layer, **Sentinel**. Sentinel keeps zones, rules and settings in SQLite and *generates* BIND's configuration, zone files and policy zone from them. Every change, whether made from the web dashboard or the `dnsctl` terminal tool, is validated, checked with `named-checkzone`/`named-checkconf` **before it is saved**, swapped in atomically and applied with `rndc`. BIND's own query log flows back into analytics.
 
@@ -60,10 +60,10 @@ The engineering problem we set ourselves is to build that server for a lab netwo
 
 | # | Objective | Section |
 |---|-----------|---------|
-| O1 | Authoritative DNS for `lab.local` and `56.168.192.in-addr.arpa` with A, AAAA, CNAME, MX, TXT, NS and PTR records | 4.4 |
+| O1 | Authoritative DNS for `lab.local` and `56.168.192.in-addr.arpa` with A, AAAA, CNAME, MX, TXT, NS, SRV, CAA and PTR records | 4.4 |
 | O2 | DNSSEC: sign `lab.local` with separate KSK and ZSK and automatic key/signature management; validate external answers | 4.5 |
 | O3 | Recursive, caching resolution **only for the lab** (ACL), protected against amplification abuse (response rate limiting), no zone transfers, no version disclosure | 4.3 |
-| O4 | DNS firewall: block domains by category (RPZ), administrator allow/block rules, ML detection of machine-generated names | 4.6 |
+| O4 | DNS firewall: block domains by category (RPZ) and administrator allow/block rules | 4.6 |
 | O5 | Safe management from a web dashboard **and** a CLI: validated, atomic, audited changes; roles | 4.8, 4.9 |
 | O6 | Observability: query and threat logs, analytics and live status, taken from BIND itself | 4.7 |
 | O7 | Reproducible deployment on a VirtualBox VM, automated tests and a measured test plan | 4.2, 5 |
@@ -85,7 +85,7 @@ The course outline maps the lab project (CO3) to the complex-engineering-problem
 
 - **Network:** one server on the VirtualBox host-only network `192.168.56.0/24` (server `192.168.56.10`, Windows host `192.168.56.1`). Upstream resolution goes through the VM's NAT adapter.
 - **Use:** lab only. Nothing is published on the Internet.
-- **Deferred optional extras:** a trained ML model, a secondary DNS server and DNS-over-TLS/HTTPS (§8).
+- **Deferred optional extras:** a secondary DNS server and DNS-over-TLS/HTTPS (§8).
 - **Zone name:** `lab.local` follows the convention of the lab brief, and the name is configurable (`SENTINEL_ZONE`). RFC 6762 reserves `.local` for multicast DNS, so a production deployment should use a sub-domain of a registered domain, `home.arpa` (RFC 8375) or the `.internal` name ICANN reserved for private use in 2024 [25] (§5.6).
 
 ---
@@ -148,7 +148,7 @@ Four gaps follow from the table:
 **Sentinel's contribution** is to keep the standard engine (BIND) and add what it lacks:
 - validated, atomic, audited changes;
 - DNSSEC with automatic keys;
-- an RPZ firewall with categories, allow rules and ML detection;
+- an RPZ firewall with categories and allow rules;
 - analytics built from BIND's own logs;
 - the same capabilities in a GUI and a CLI;
 - all of it entirely local.
@@ -159,7 +159,7 @@ Four gaps follow from the table:
 |------|--------|--------------------------|
 | A bad change takes DNS down | all name resolution fails | Candidate zone checked with `named-checkzone` before the database commit; config checked as a whole with `named-checkconf`; atomic file swap with `.bak` copy; installer restores the original BIND config if generation or checking fails |
 | DNSSEC keys or signatures lapse | validating clients fail | `dnssec-policy` generates keys and re-signs automatically: signatures valid 14 days, refreshed 5 days before expiry, ZSK rolled every 90 days |
-| False positives block legitimate sites | users lose access | Allow rules beat every block source; categories can be switched off; one-click *Unblock*; ML threshold 0.85 and ML blocking only while its category is on |
+| False positives block legitimate sites | users lose access | Allow rules beat every block source; categories can be switched off; one-click *Unblock* |
 | Query logs leak browsing behaviour | privacy harm | 7-day retention (1–90 configurable), optional client anonymisation, HTTPS, private instance directory (mode 0700) |
 | Management plane compromised | attacker controls DNS | Hardened web app (§4.9), least-privilege service user, systemd sandbox, AppArmor, TLS |
 | Amplification abuse | the server attacks third parties | Recursion only for the ACL, response rate limiting, `allow-transfer { none; }` |
@@ -220,9 +220,8 @@ There are three flows.
 | D3 | **DNSSEC with `dnssec-policy`** | BIND generates keys, signs, re-signs and rolls the ZSK automatically | Manual `dnssec-keygen`/`dnssec-signzone`, which is error-prone and expires silently |
 | D4 | **Firewall as a response policy zone** | Standard [13], enforced inside the resolver, applied to every client | A separate filtering proxy |
 | D5 | **Analytics from BIND's own log, with honest metrics** | The dashboard shows what BIND actually did; latency and cache rate are reported only where measured | Simulated or estimated numbers |
-| D6 | **ML as one more policy source** | Detections become RPZ entries (category `ml`), so BIND enforces them; republishing is throttled to every 30 s | Blocking inside the app (BIND would still answer) |
-| D7 | **Security by design for the management plane** | It controls the DNS of the whole network | Relying on the lab network being trusted |
-| D8 | **Two response policy zones**: a small zone for administrator rules and ML detections, consulted first, and a large zone for the downloaded feeds | Frequent changes (a rule, an ML detection) rewrite a few lines, not the 25 MB feeds zone; allow rules still override the feeds because BIND consults the rules zone first | One zone for everything, which would re-check about 500,000 lines on every ML detection |
+| D6 | **Security by design for the management plane** | It controls the DNS of the whole network | Relying on the lab network being trusted |
+| D7 | **Two response policy zones**: a small zone for administrator rules, consulted first, and a large zone for the downloaded feeds | Frequent changes (a rule) rewrite a few lines, not the 25 MB feeds zone; allow rules still override the feeds because BIND consults the rules zone first | One zone for everything, which would re-check about 500,000 lines on every rule change |
 
 ### 3.4 Core algorithms
 
@@ -247,10 +246,9 @@ Configuration changes are checked as a pair. `options.conf` and `zones.conf` are
 1. names inside our own zones are always allowed;
 2. allow rules;
 3. administrator block rules;
-4. blocklist entries of enabled categories;
-5. the ML detector (if its category is on and the score is ≥ threshold).
+4. blocklist entries of enabled categories.
 
-The two policy zones (D8) apply the same rules, so BIND enforces exactly what the dashboard shows:
+The two policy zones (D7) apply the same rules, so BIND enforces exactly what the dashboard shows:
 - every blocked name gets `name CNAME .` and `*.name CNAME .` (NXDOMAIN for the name and its sub-domains);
 - allow rules become `rpz-passthru.` in the rules zone, which BIND consults before the feeds zone;
 - names inside a local zone, and feed names whose parent domain is already listed, are left out.
@@ -263,17 +261,11 @@ Each zone is rewritten only when the SHA-256 of its entries changes. Its serial 
 - remembers its position as `{inode, offset}` and restarts at 0 after log rotation or truncation;
 - reads at most 1 MiB per 2-second poll.
 
-**A4 – ML detector "heuristic-v0"** (`dnscore/ml.py`). This is a logistic score over lexical features of the registrable label:
-
-score = 1 / (1 + e^−z), where z = −3.2 + 1.6·(entropy−2.8)⁺ + 1.2·(length−10)/8 + 2.2·digit-ratio/0.3 + 1.5·(0.30−vowel-ratio)/0.15 + 0.8·(consonant-run−3)/3 + 1.4·keywords + 0.5·sub-domain keywords + 0.6·hyphens + 1.0·high-risk TLD
-
-Each term is clipped to 0–1.5, and there are 19 phishing keywords and 20 high-risk TLDs. Scores of 0.85 and above are *malicious*, and 0.6 to 0.85 *suspicious*. The model's documentation states its limits honestly (§5.6), and a trained model can replace it behind the same interface.
-
 ### 3.5 Verification strategy
 
 | Level | What | Where |
 |-------|------|-------|
-| Unit | Validators, zone-file rendering, policy engine, ML, BIND file rendering, log parsing (real BIND 9.20 captures, plus a sample written in the 9.18 format), statistics | `tests/test_*.py` |
+| Unit | Validators, zone-file rendering, policy engine, BIND file rendering, log parsing (real BIND 9.20 captures, plus a sample written in the 9.18 format), statistics | `tests/test_*.py` |
 | API and security | Every endpoint, roles, CSRF, sessions, rate limits, headers, bind-mode error mapping (422/502) | `tests/test_api_*.py`, `test_auth.py`, `test_hardening.py`, `test_sessions.py` |
 | CLI and deployment | `dnsctl` over the shared core; installer, service files, scripts (`bash -n`, PowerShell parser) | `test_dnsctl.py`, `test_deploy.py` |
 | Browser end-to-end | Headless Edge through Playwright: every page, query tester, record and rule changes | `tests/e2e/` |
@@ -363,7 +355,7 @@ statistics-channels { inet 127.0.0.1 port 8053 allow { 127.0.0.1; }; };
 | `56.168.192.in-addr.arpa` | PTR | `.10 → ns1` … `.40 → printer`, `.101–.106 → lab-pc-01…06` |
 
 Validation enforces the following before anything reaches BIND:
-- record types per zone kind (forward: A, AAAA, CNAME, MX, TXT, NS; reverse: PTR, NS);
+- record types per zone kind (forward: A, AAAA, CNAME, MX, TXT, NS, SRV, CAA; reverse: PTR, NS);
 - TTL 60–604800 s and MX priority 0–65535;
 - TXT at most 1024 printable characters (split into 255-byte strings in the file);
 - no CNAME at the apex, and no CNAME next to other data;
@@ -380,7 +372,7 @@ The SOA serial follows the date convention of RFC 1912 [19] and never goes backw
 
 The dashboard reads the live state from `named` itself, through DNSKEY and SOA queries with the DO bit. From those it shows the key tags, the signature window and the **DS record** (SHA-256) a parent zone would publish. *Re-sign* runs `rndc sign`. For external names, `dnssec-validation auto` validates against the built-in root trust anchor, which RFC 5011 [11] keeps current.
 
-### 4.6 DNS firewall and ML detector
+### 4.6 DNS firewall
 
 On the server every category is filled from a **real public feed**, downloaded over HTTPS by the installer, every 6 hours by a systemd timer, and on demand (*Sync Feeds*, `dnsctl blocklist update`). Counts are from the download of 26 October 2026:
 
@@ -394,7 +386,6 @@ On the server every category is filled from a **real public feed**, downloaded o
 | Cryptocurrency | medium | NoCoin filter list [30] | 259 |
 | Adult Content | medium | StevenBlack · porn (lab policy) | 76,073 |
 | Gaming | low | StevenBlack · gambling (lab policy) | 6,711 |
-| ML-Detected | high | Sentinel ML detector | live |
 | Other | low | administrator rules | — |
 
 The **342,467 names** become a feeds zone of 255,826 names, after dropping sub-domains whose parent is already listed. The zone file is 25 MB. On BIND 9.20 the download took 9.9 s, building the zone 1.8 s and `named-checkzone` 3.2 s.
@@ -407,10 +398,7 @@ Feed handling is defensive:
 
 Administrators can:
 - switch categories on and off;
-- add block or allow rules (allow wins, including over feeds);
-- tune the ML threshold (0.50–0.99).
-
-Names the ML detector flags in live traffic are added to category `ml`, and the RPZ is republished at most every 30 seconds, so BIND blocks the next lookup.
+- add block or allow rules (allow wins, including over feeds).
 
 ### 4.7 Log ingestion and analytics
 
@@ -436,12 +424,12 @@ The wrapper runs the tool as the `sentinel` user through `sudo`, and changes are
 
 | Page | Purpose |
 |------|---------|
-| Dashboard | Live stat cards, recent threats, top blocked categories, system status (DNS engine, ML, feeds, DNSSEC), 24-hour traffic chart |
-| Policies | Category switches, custom allow/block rules, ML threshold |
+| Dashboard | Live stat cards, recent threats, top blocked categories, system status (DNS engine, feeds, DNSSEC), 24-hour traffic chart |
+| Policies | Category switches, custom allow/block rules |
 | Analytics | 24 h / 7 d traffic, record types, detection sources, blocks by category, latency and cache, top domains and clients |
 | Threats | Searchable, filterable, paginated log of blocked queries with one-click *Unblock* |
 | Domains | Records of both zones, add/edit/delete, generated zone-file view |
-| Query Tester | Resolves any name and explains the answer: who answered (local zone, RPZ, BIND), RCODE, DNSSEC, ML risk |
+| Query Tester | Resolves any name and explains the answer: who answered (local zone, RPZ, BIND), RCODE, DNSSEC |
 | Users | Admin/viewer accounts, password change, login activity, audit trail |
 | Settings | Forwarders, ACL, retention, client anonymisation, rate limit, DNSSEC keys and DS record |
 | Help | Quick start, FAQ, keyboard shortcuts, record-type and `dnsctl` reference |
@@ -450,11 +438,11 @@ The wrapper runs the tool as the `sentinel` user through `sudo`, and changes are
 *Figure 1 – Dashboard (screenshots taken in demo mode, marked **DEMO DATA** in the footer).*
 
 ![Query tester](report/img/query-blocked.png)
-*Figure 2 – Query Tester explaining a block: answered by the policy zone with NXDOMAIN, matched list and category, ML risk factors.*
+*Figure 2 – Query Tester explaining a block: answered by the policy zone with NXDOMAIN, matched list and category.*
 
 The UI follows five design principles:
 - **One visual language for meaning.** Red means blocked or critical, amber suspicious, green allowed or healthy, and blue informational, used consistently in cards, badges and charts.
-- **Explain, don't just state.** Every block shows its source (Threat Intel, Policy Rule or ML Detector), category, severity and, for ML, the reasons.
+- **Explain, don't just state.** Every block shows its source (Threat Intel or Policy Rule), category and severity.
 - **Safety in the UI.** Changes are role-checked, validated inline with field-level errors, and refused with BIND's message when BIND would not accept them.
 - **Honesty.** Demo data is labelled, unknown values show "—", and the help and settings texts describe exactly what the server does (a test keeps them accurate).
 - **Usability.** Live refresh, search and filters, keyboard shortcuts (`[` toggles the sidebar, `/` focuses search), copyable DS record, and responsive layout. All assets are local, so the dashboard works offline.
@@ -474,7 +462,7 @@ The UI follows five design principles:
 | Sessions | Server-side; the cookie holds a random token and the database only its SHA-256; 8 h absolute and 2 h idle lifetime; new session on login; password change revokes other sessions |
 | CSRF and headers | Synchronizer token on every write; strict Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `no-store`, HSTS over HTTPS |
 | Authorisation | Admin and viewer roles checked on every endpoint; first-run password must be changed before any write |
-| Accountability | Audit trail of every change (record, rule, category, ML, settings, DNSSEC, users), lockouts and logouts; login history |
+| Accountability | Audit trail of every change (record, rule, category, settings, DNSSEC, users), lockouts and logouts; login history |
 | Input | Validation at the boundary, request bodies ≤ 64 KiB, safe redirects, parameterised SQL, log-forging prevention |
 | Transport and host | TLS via nginx; the app listens on loopback only and refuses plain HTTP on a network address; least-privilege user, systemd sandbox, AppArmor |
 
@@ -607,7 +595,7 @@ During this final phase the tests caught three real defects, each first reproduc
 | O1 Zones and record types | met | §5.1, 8 record checks plus the LAN answer |
 | O2 DNSSEC signing and validation | met | separate KSK/ZSK, RRSIGs, DS, AD flag |
 | O3 Restricted, protected recursion | met | REFUSED outside the ACL; rate-limiting experiment |
-| O4 DNS firewall with categories, rules and ML | met | RPZ blocks enforced by BIND; ML entries become RPZ entries |
+| O4 DNS firewall with categories and rules | met | RPZ blocks enforced by BIND |
 | O5 Safe GUI and CLI management | met | check-before-commit, atomic swap, audit, roles |
 | O6 Observability from BIND | met | ingestion of BIND's log, statistics channel, honest metrics |
 | O7 Reproducible deployment and measured tests | met | one-command installer, 20/20 test plan, client measurements |
@@ -615,13 +603,12 @@ During this final phase the tests caught three real defects, each first reproduc
 **Trade-offs we chose deliberately:**
 - **Rate limiting vs availability.** It can withhold answers from a client that repeats one name more than 20 times a second. We kept the default (configurable 1–1000) because legitimate clients cache answers.
 - **Logging vs privacy.** We keep 7 days by default and let administrators anonymise clients. Login history keeps full addresses for 30 days, because it exists to investigate attacks on accounts. The audit trail is kept, because accountability needs it.
-- **Blocking vs false positives.** Allow rules win, categories are optional, and the ML threshold (0.85) is conservative.
+- **Blocking vs false positives.** Allow rules win and categories are optional.
 - **`forward first`.** Using forwarders keeps answers fast and cached. If they fail, BIND resolves from the root itself.
 
 **Limitations and threats to validity:**
 - **Hardware.** Performance was measured on a VM running in VirtualBox's degraded Hyper-V mode with little free host RAM, and `dnsperf` shared the VM with the server. Throughput is a lower bound.
 - **Single server.** There is no secondary, so availability depends on one VM.
-- **The ML model is a heuristic.** Its weights were set by inspection, not trained or evaluated on a labelled dataset, so its precision and recall are unknown.
 - **Third-party feeds.** The firewall trusts the published lists. A false positive in a feed blocks a legitimate site until an allow rule is added, and the lab-policy categories (social media, gaming) block popular sites by design.
 - **Self-signed certificate.** Browsers warn once. A lab CA or ACME certificate would remove the warning.
 - **`lab.local`.** `.local` is reserved for multicast DNS (RFC 6762). We kept the name the lab uses; the zone name is a setting.
@@ -647,7 +634,7 @@ The sections below give the evidence for each, followed by the standards, ethics
 
 | PO | Evidence in this project |
 |----|--------------------------|
-| **PO3 Design and development of solutions** | A complete solution to a specified need (Project #4) designed under explicit constraints: security, privacy, availability, cost. Architecture and decisions D1–D7 (§3.3) with rejected alternatives; algorithms A1–A4; safety designed in (check before commit, atomic swap, rollback in the installer); public safety and society considered (§6.7) |
+| **PO3 Design and development of solutions** | A complete solution to a specified need (Project #4) designed under explicit constraints: security, privacy, availability, cost. Architecture and decisions D1–D7 (§3.3) with rejected alternatives; algorithms A1–A3; safety designed in (check before commit, atomic swap, rollback in the installer); public safety and society considered (§6.7) |
 | **PO9 Individual work and teamwork** | Work split into milestones and components with owners (§7.1); interfaces fixed in a shared contract (`BIND_INTEGRATION.md`) so members could work in parallel; reviews of each other's work tracked by finding ID |
 | **PO7 Environment and sustainability** | Caching and filtering reduce network traffic; small VM footprint; zero-licence open-source stack; maintainable, tested, documented system (§6.8) |
 | PO1 Engineering knowledge | DNS, DNSSEC and OS knowledge applied (§4) |
@@ -723,9 +710,9 @@ The sections below give the evidence for each, followed by the standards, ethics
 **Honesty and transparency.** We report only what we measured:
 - Simulated traffic is always marked **DEMO DATA**.
 - Values BIND does not provide are shown as "—", not estimated.
-- The Query Tester explains *why* a name was blocked: list, rule or ML, with the ML's reasons.
+- The Query Tester explains *why* a name was blocked: which list or rule, category and severity.
 - Bind-mode errors say exactly what happened ("saved, but BIND did not apply it").
-- This report states the limits of the measurements and of the ML model (§5.6).
+- This report states the limits of the measurements (§5.6).
 
 **Responsible filtering.** Blocking can deny legitimate access, so:
 - allow rules override every block source;
@@ -814,12 +801,11 @@ We delivered a working DNS server for the lab network that meets the project bri
 The Sentinel management layer makes the server safe to operate. Every change from the dashboard or the terminal is validated by BIND before it is saved and applied atomically, and BIND's own logs drive honest analytics. The system is deployed with one command and verified by a 20-check test plan, LAN-client measurements and 400+ automated tests at 97 % coverage.
 
 **Future work:**
-1. Train and evaluate a real ML model on labelled benign and DGA/phishing datasets (precision, recall, false-positive rate), behind the existing interface.
-2. Verify feed integrity (e.g. signed lists, or two independent sources agreeing) before a feed is enforced.
-3. Add a secondary DNS server (zone transfers secured with TSIG) for availability (RFC 2182).
-4. Offer DNS-over-TLS / DNS-over-HTTPS to clients (RFC 7858 / RFC 8484).
-5. Issue certificates from a lab CA to remove the browser warning.
-6. Repeat the throughput measurement on a host without Hyper-V, with the load generator on a separate machine.
+1. Verify feed integrity (e.g. signed lists, or two independent sources agreeing) before a feed is enforced.
+2. Add a secondary DNS server (zone transfers secured with TSIG) for availability (RFC 2182).
+3. Offer DNS-over-TLS / DNS-over-HTTPS to clients (RFC 7858 / RFC 8484).
+4. Issue certificates from a lab CA to remove the browser warning.
+5. Repeat the throughput measurement on a host without Hyper-V, with the load generator on a separate machine.
 
 ---
 
@@ -944,7 +930,7 @@ www                     3600    IN  AAAA   fd00:56::20
 ```
 
 **`/var/lib/bind/sentinel/db.rpz-feeds.local`** (first lines; the rules zone `db.rpz.local` has the same layout,
-holding the administrator rules, `rpz-passthru.` allow entries and ML detections)
+holding the administrator rules and `rpz-passthru.` allow entries)
 
 ```
 $TTL 300
@@ -963,11 +949,11 @@ amiprotected.it                          CNAME .
 |-------|------:|--------|
 | `test_validators.py` | 41 | domain normalisation, IP/CIDR, TTL, every record type, injection, account policy |
 | `test_zonefile.py` | 12 | zone-file rendering, TXT splitting, serial rules |
-| `test_policy.py`, `test_ml.py` | 9, 6 | decision order, ML scoring on benign/DGA/phishing names |
+| `test_policy.py` | 7 | decision order |
 | `test_bind_render.py`, `test_bind_sync.py` | 8, 11 | generated files; check → swap → reload; rejected files leave live files untouched |
-| `test_bind_logs.py`, `test_bind_stats.py`, `test_bind_dnssec.py`, `test_bind_layout.py` | 35, 6, 5, 4 | log parsing (real captures), correlation, cursor, ML auto-block; honest statistics; live DNSSEC state |
+| `test_bind_logs.py`, `test_bind_stats.py`, `test_bind_dnssec.py`, `test_bind_layout.py` | 43, 6, 5, 4 | log parsing (real captures), correlation, cursor; honest statistics; live DNSSEC state |
 | `test_changes.py`, `test_dnsctl.py` | 10, 10 | shared change services in demo and bind mode; CLI |
-| `test_api_*.py` | 58 | every API endpoint, validation, roles |
+| `test_api_*.py` | 62 | every API endpoint, validation, roles |
 | `test_auth.py`, `test_sessions.py`, `test_hardening.py` | 22, 9, 24 | login, CSRF, headers, sessions, rate limits, bind-mode honesty, proxy handling |
 | `test_deploy.py`, `test_client_latency.py` | 10, 11 | installer, service files, scripts; measurement tool |
 | `test_demo.py`, `test_support.py`, `test_timeutil.py`, `test_manage.py` | 11, 13, 7, 3 | simulator, retention, status cards, DST-safe time maths, admin CLI |

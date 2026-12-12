@@ -16,9 +16,9 @@ from web import create_app  # noqa: E402
 pytestmark = pytest.mark.e2e
 PASSWORD = "e2e-pass-123"
 PAGES = {
-    "/": "DNS FIREWALL DASHBOARD", "/policies": "SECURITY POLICIES", "/analytics": "TRAFFIC ANALYTICS",
+    "/": "DNS FIREWALL DASHBOARD", "/devices": "DEVICES ON THE NETWORK", "/policies": "DNS FIREWALL",
     "/threats": "THREAT LOG", "/domains": "DOMAIN RECORDS", "/query": "QUERY TESTER",
-    "/users": "USER MANAGEMENT", "/settings": "SYSTEM SETTINGS", "/help": "HELP & DOCUMENTATION",
+    "/settings": "SYSTEM SETTINGS", "/help": "HELP & DOCUMENTATION",
 }
 
 
@@ -69,7 +69,7 @@ def test_dashboard_shows_live_data(page):
     expect = sync_api.expect
     expect(page.locator("#stat-queries")).not_to_have_text("0")
     expect(page.locator("#threat-list .threat-domain").first).to_be_visible()
-    expect(page.locator(".status-card[data-key]")).to_have_count(4)
+    expect(page.locator(".status-card[data-key]")).to_have_count(3)
     expect(page.locator("#status-text")).to_have_text("ACTIVE")
 
 
@@ -132,3 +132,96 @@ def test_unblock_replaces_custom_block_rule(page, live_server):
     rule = page.locator("#rules-body tr", has_text=domain)
     expect(rule).to_have_count(1)
     expect(rule).to_contain_text("ALLOW")
+
+
+def test_threat_row_opens_details_window(page, live_server):
+    expect = sync_api.expect
+    page.goto(f"{live_server}/threats")
+    page.locator("#threat-body tr[data-id] td").nth(2).click()
+    modal = page.locator(".modal")
+    expect(modal).to_contain_text("In: the lookup")
+    expect(modal).to_contain_text("Out: Sentinel's answer")
+    expect(modal).to_contain_text("Real IP addresses of")
+    expect(page.locator("#details-ips")).not_to_contain_text("Looking up", timeout=10000)
+
+
+def test_category_list_looks_up_ip_addresses(page, live_server):
+    expect = sync_api.expect
+    page.goto(f"{live_server}/policies")
+    page.locator(".cat-card[data-key='phishing'] [data-view]").click()
+    first = page.locator("#dl-body tr[data-domain]").first
+    expect(first).to_be_visible()
+    first.click()
+    expect(first.locator(".dl-ips")).not_to_contain_text("click to look up")
+
+
+def test_dashboard_device_opens_its_own_page(page, live_server):
+    expect = sync_api.expect
+    page.goto(f"{live_server}/")
+    expect(page.locator("#latency-chart")).to_be_attached()  # analytics panels live on the dashboard now
+    page.locator("#top-clients [data-row]").first.click()
+    page.wait_for_url("**/devices/*")
+    expect(page.locator(".page-title")).to_have_text("DEVICE")
+    expect(page.locator(".nav-item.is-active")).to_contain_text("DEVICES")
+
+
+def test_device_list_and_device_page(page, live_server):
+    expect = sync_api.expect
+    page.goto(f"{live_server}/devices")
+    first = page.locator("#device-body tr[data-href]").first
+    expect(first).to_be_visible()
+    ip = first.locator(".device-ip").inner_text()
+    first.locator("td").nth(2).click()
+    page.wait_for_url(f"**/devices/{ip}")
+    expect(page.locator("#device-ip")).to_have_text(ip)
+    expect(page.locator("#app-list .app-row").first).to_be_visible()  # lookups grouped into apps
+    expect(page.locator("#kpi-time")).to_contain_text("min")  # estimated time online
+    expect(page.locator("#activity-body tr[data-id]").first).to_be_visible()  # the device's own lookups
+    # an app narrows the activity feed to that app
+    app = page.locator("#app-list .app-row").first
+    app.click()
+    expect(page.locator("#app-filter")).to_be_visible()
+    # name the device; the name shows at once
+    page.fill("#rename-form input[name=name]", "Lab tablet")
+    page.click("#rename-form button[type=submit]")
+    expect(page.locator("#device-name")).to_have_text("Lab tablet")
+    # a lookup opens its details with the real IP addresses
+    page.locator("#activity-body tr[data-id] td").nth(1).click()
+    expect(page.locator(".modal")).to_contain_text("In: the lookup")
+    page.keyboard.press("Escape")
+    # cut the device off the Internet and give it back
+    page.click("#cut-off")
+    page.click(".modal-foot .btn-danger")
+    expect(page.locator("#net-state")).to_contain_text("CUT OFF")
+    expect(page.locator("#device-rules")).to_contain_text("the whole Internet")
+    page.click("#restore")
+    expect(page.locator("#net-state")).to_contain_text("ALLOWED")
+
+
+def test_protection_switch_turns_blocking_off_and_on(page, live_server):
+    expect = sync_api.expect
+    page.goto(f"{live_server}/query")
+    switch = page.locator("#protection-switch")
+    expect(switch).to_have_attribute("aria-checked", "true")
+    expect(page.locator("#protection-banner")).to_be_hidden()
+    switch.click()
+    page.click(".modal-foot .btn-danger")  # "Turn OFF" asks first
+    expect(switch).to_have_attribute("aria-checked", "false")
+    expect(page.locator("#protection-state")).to_have_text("PROTECTION OFF")
+    expect(page.locator("#protection-banner")).to_be_visible()
+    page.click("#examples [data-domain='phishing-bank.net']")
+    expect(page.locator(".result-word")).not_to_have_text("BLOCKED")
+    page.goto(f"{live_server}/policies")  # every page shows it
+    expect(page.locator("#protection-banner")).to_be_visible()
+    page.click("#protection-resume")
+    page.click(".modal-foot .btn-primary")
+    expect(switch).to_have_attribute("aria-checked", "true")
+    expect(page.locator("#protection-banner")).to_be_hidden()
+
+
+def test_settings_holds_accounts_and_audit(page, live_server):
+    expect = sync_api.expect
+    page.goto(f"{live_server}/settings")
+    expect(page.locator("#users-body tr").first).to_contain_text("admin")
+    expect(page.locator("#password-form")).to_be_visible()
+    expect(page.locator("#audit-body")).to_be_attached()

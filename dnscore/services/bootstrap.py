@@ -11,7 +11,6 @@ from ..repositories import policies, records, settings, users
 from ..validators import RecordInput, validate_record
 
 DNSSEC_VALIDITY = 30 * 86_400
-LEGACY_ML_SWITCH = "ml_auto_block"  # replaced by the "ml" category switch
 LEGACY_SAMPLE_FLAG = "blocklist_seeded"  # set by installs that started bind mode with the sample lists
 REVERSE_HOSTS = (
     ("10", "ns1"), ("20", "www"), ("25", "mail"), ("30", "files"), ("40", "printer"),
@@ -24,7 +23,9 @@ def _forward_defaults(zone: str) -> list[dict]:
     return [
         {"name": "@", "type": "NS", "value": "ns1"},
         {"name": "@", "type": "A", "value": "192.168.56.10"},
+        {"name": "@", "type": "AAAA", "value": "fd00:56::10"},
         {"name": "ns1", "type": "A", "value": "192.168.56.10"},
+        {"name": "ns1", "type": "AAAA", "value": "fd00:56::10"},
         {"name": "www", "type": "A", "value": "192.168.56.20"},
         {"name": "www", "type": "AAAA", "value": "fd00:56::20"},
         {"name": "mail", "type": "A", "value": "192.168.56.25"},
@@ -33,6 +34,8 @@ def _forward_defaults(zone: str) -> list[dict]:
         {"name": "portal", "type": "CNAME", "value": "www"},
         {"name": "@", "type": "MX", "value": "mail", "priority": 10},
         {"name": "@", "type": "TXT", "value": "v=spf1 mx -all"},
+        {"name": "_ldap._tcp", "type": "SRV", "value": "5 389 files", "priority": 10},
+        {"name": "@", "type": "CAA", "value": '0 issue "letsencrypt.org"'},
         {"name": "_dmarc", "type": "TXT", "value": f"v=DMARC1; p=quarantine; rua=mailto:admin@{zone}"},
     ]
 
@@ -96,22 +99,11 @@ def _drop_sample_lists(conn: sqlite3.Connection) -> None:
     settings.delete(conn, LEGACY_SAMPLE_FLAG)
 
 
-def _migrate_ml_switch(conn: sqlite3.Connection) -> None:
-    """Older databases kept a separate ml_auto_block setting next to the ML category switch."""
-    legacy = settings.get(conn, LEGACY_ML_SWITCH)
-    if legacy is None:
-        return
-    if not legacy:  # keep "monitor only" as the administrator left it
-        policies.set_category_enabled(conn, "ml", False)
-    settings.delete(conn, LEGACY_ML_SWITCH)
-
-
 def bootstrap(conn: sqlite3.Connection, cfg: Config, *, now: int) -> None:
     settings.ensure_defaults(conn, settings.DEFAULTS)
     if cfg.mode == "demo" and settings.get(conn, "dnssec") is None:  # never fabricate keys for real BIND
         settings.put(conn, "dnssec", new_dnssec_state(cfg.zone, now - 3 * 3600))
     policies.ensure_categories(conn, demo=cfg.mode == "demo", now=now)
-    _migrate_ml_switch(conn)
     _ensure_zones(conn, cfg, now)
     if cfg.mode == "demo":
         _seed_demo(conn, now)
@@ -124,7 +116,6 @@ def ensure_admin(conn: sqlite3.Connection, *, password: str | None, now: int) ->
     if users.count_users(conn) > 0:
         return None
     generated = None if password else secrets.token_urlsafe(12)
-    # A generated password lives in a file on disk, so it must be replaced at the first login.
-    users.create_user(conn, "admin", hash_password(password or generated or ""), "admin", now,
-                      must_change=generated is not None)
+    # Prototype: the generated password stays valid (no forced change at the first login); change it on Settings.
+    users.create_user(conn, "admin", hash_password(password or generated or ""), "admin", now)
     return generated

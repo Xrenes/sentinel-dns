@@ -56,6 +56,24 @@ def audit_actions(conn):
 A_RECORD = {"type": "A", "name": "evilhost", "value": "192.168.56.66"}
 
 
+def test_only_feed_changes_rebuild_the_large_feeds_zone(conn, config):
+    """Measured on the live server: a block rule took 17 s, 10 s of it rebuilding the 340,000-name feeds zone
+    it cannot change. Rules live in the rules zone; only feed categories need the feeds zone."""
+    rebuilt = []
+
+    class Recorder(FakeBind):
+        def publish_rpz(self, conn, cfg, *, now, force=False, feeds=True, **_options):
+            rebuilt.append(feeds)
+            return 1
+
+    ctx = context(conn, config, Recorder())
+    rule = changes.create_rule(ctx, {"domain": "bad.example", "action": "block"})
+    changes.delete_rule(ctx, rule["id"])
+    changes.set_category(ctx, "other", False)
+    changes.set_category(ctx, "social", False)
+    assert rebuilt == [False, False, False, True]
+
+
 def test_demo_mode_changes_only_the_database(conn, config):
     result = changes.create_record(context(conn, config), "lab.local", A_RECORD)
     assert result["record"]["name"] == "evilhost" and result["zone"]["name"] == "lab.local"
@@ -117,12 +135,9 @@ def test_policy_changes_republish_the_firewall_zone(conn, config):
     assert rule["domain"] == "bad.example"
     changes.delete_rule(ctx, rule["id"])
     assert changes.set_category(ctx, "social", False)["enabled"] is False
-    assert changes.update_ml(ctx, {"threshold": 0.9, "auto_block": False})["auto_block"] is False
-    assert bind.events == [("rpz", False)] * 4
+    assert bind.events == [("rpz", False)] * 3
     with pytest.raises(ValidationError):
         changes.create_rule(ctx, {"domain": "x.example", "action": "maybe"})
-    with pytest.raises(ValidationError):
-        changes.update_ml(ctx, {"threshold": 2, "auto_block": True})
 
 
 def test_feed_sync_is_simulated_in_demo_and_downloads_the_real_lists_in_bind_mode(conn, config):

@@ -24,11 +24,6 @@ function query() {
   return params.toString();
 }
 
-function scoreCell(confidence) {
-  if (confidence === null || confidence === undefined) return html`<span class="cell-dim">—</span>`;
-  return html`<span class="score"><span class="score-bar"><span style="width:${Math.round(confidence * 100)}%"></span></span>${confidence.toFixed(2)}</span>`;
-}
-
 function row(threat, fresh) {
   return html`
     <tr class="${fresh ? 'row-enter' : ''}" data-id="${threat.id}">
@@ -38,7 +33,6 @@ function row(threat, fresh) {
       <td><span style="color:${threat.category.color}">${threat.category.name}</span></td>
       <td class="cell-dim">${threat.source_label}</td>
       <td>${sevBadge(threat.severity)}</td>
-      <td>${scoreCell(threat.confidence)}</td>
       <td class="actions">${isAdmin ? html`
         <button class="btn btn-ghost" type="button" data-unblock="${threat.domain}">${icon('shield-off')}<span>Unblock</span></button>` : ''}</td>
     </tr>`;
@@ -66,7 +60,7 @@ async function load({ quiet = false } = {}) {
   const known = new Set($$('tr[data-id]', body).map((tr) => tr.dataset.id));
   body.innerHTML = data.length
     ? html`${data.map((t) => row(t, quiet && known.size > 0 && !known.has(String(t.id))))}`
-    : html`<tr><td colspan="8"><div class="empty-state">${icon('shield-check', 'empty-icon')}<p>No blocked queries match these filters.</p></div></td></tr>`;
+    : html`<tr><td colspan="7"><div class="empty-state">${icon('shield-check', 'empty-icon')}<p>No blocked queries match these filters.</p></div></td></tr>`;
   renderSeverity(meta.severity_counts);
   renderPager(meta);
   markUpdated();

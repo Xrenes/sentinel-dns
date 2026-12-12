@@ -1,10 +1,8 @@
-/* Users: accounts, add/delete users, change own password, login activity and audit trail. */
-import { $, api, ctx, fmt, html, icon, isAdmin, timeAgo } from '../core.js';
-import { applyRole, clearFieldErrors, confirmDialog, openModal, showFieldErrors, toast, withBusy } from '../ui.js';
-import { initShell, markUpdated } from '../shell.js';
+/* Settings → accounts: add/delete users, change own password, login activity and audit trail. */
+import { $, api, ctx, fmt, html, icon, isAdmin, timeAgo } from './core.js';
+import { clearFieldErrors, confirmDialog, openModal, showFieldErrors, toast, withBusy } from './ui.js';
+import { markUpdated } from './shell.js';
 
-initShell();
-applyRole(isAdmin);
 let me = null;
 let users = [];
 
@@ -12,7 +10,7 @@ if (ctx.must_change) {
   $('#content').insertAdjacentHTML('afterbegin', String(html`
     <div class="callout setup-callout" role="alert" style="--accent:#eab308">${icon('key-round')}
       <div><strong>Choose a new password to continue.</strong> This account still uses the generated
-        first-run password. The other pages unlock as soon as you change it below.</div>
+        first-run password. The other pages unlock as soon as you change it under <em>Change Password</em> below.</div>
     </div>`));
 }
 

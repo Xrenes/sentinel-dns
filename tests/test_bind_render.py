@@ -19,7 +19,7 @@ def test_options_limit_recursion_and_enable_the_firewall_and_logs():
     for fragment in ("allow-recursion { trusted; };", "allow-query-cache { trusted; };",
                      "allow-transfer { none; };", "forwarders { 9.9.9.9; 1.1.1.1; };", "dnssec-validation auto;",
                      "querylog yes;", "responses-per-second 15;",
-                     'response-policy { zone "rpz.local"; zone "rpz-feeds.local"; }',  # rules and ML first
+                     'response-policy { zone "rpz.local"; zone "rpz-feeds.local"; }',  # rules first
                      'file "/var/log/named/queries.log"', "category rpz { sentinel_queries; };",
                      "inet 127.0.0.1 port 8053 allow { 127.0.0.1; };"):
         assert fragment in text
@@ -55,7 +55,7 @@ def test_zones_sign_the_forward_zone_with_separate_keys(config):
         assert f'file "/var/lib/bind/sentinel/db.{zone}";' in policy_zone
 
 
-def test_policy_zone_holds_the_rules_and_ml_detections(conn):
+def test_policy_zone_holds_the_rules(conn):
     policies.create_rule(conn, domain="bitcoin-doubler.biz", action="block", category="crypto", note="", username="t",
                          now=1, replace=True)
     policies.create_rule(conn, domain="ads.example", action="block", category="advertising", note="", username="t",
@@ -65,26 +65,43 @@ def test_policy_zone_holds_the_rules_and_ml_detections(conn):
     policies.create_rule(conn, domain="example.org", action="allow", category="other", note="", username="t", now=1)
     policies.create_rule(conn, domain="www.example.org", action="block", category="other", note="", username="t",
                          now=1)
-    policies.seed_blocklist(conn, {"ml": ["xk2j9q7vbn4zt.biz"]})
     entries = rpz_entries(conn)
-    assert {"bitcoin-doubler.biz", "ads.example", "xk2j9q7vbn4zt.biz"} <= set(entries.blocked)
+    assert {"bitcoin-doubler.biz", "ads.example"} <= set(entries.blocked)
     assert "phishing-bank.net" not in entries.blocked  # feed lists live in the feeds zone
     assert "www.example.org" not in entries.blocked  # covered by the allow rule for example.org
     assert {"good.ads.example", "example.org"} <= set(entries.allowed)
-    policies.set_category_enabled(conn, "ml", False)
-    assert "xk2j9q7vbn4zt.biz" not in rpz_entries(conn).blocked  # ML auto-block switched off
 
 
 def test_feeds_zone_holds_the_enabled_lists_without_redundant_names(conn):
     policies.seed_blocklist(conn, {"advertising": ["collapse.example", "ads.collapse.example"],
-                                   "malware": ["printer.lab.local"], "ml": ["xk2j9q7vbn4zt.biz"]})
+                                   "malware": ["printer.lab.local"]})
     policies.set_category_enabled(conn, "social", False)
     entries = feed_entries(conn)
     assert "phishing-bank.net" in entries.blocked and "collapse.example" in entries.blocked
     assert "ads.collapse.example" not in entries.blocked  # *.collapse.example already covers it
     assert "tiktok.com" not in entries.blocked  # social category switched off
-    assert "xk2j9q7vbn4zt.biz" not in entries.blocked and entries.allowed == ()
+    assert entries.allowed == ()
     assert not any(name.endswith("lab.local") for name in entries.blocked)
+
+
+def test_fast_feeds_zone_matches_the_policy_definition(conn):
+    """feed_entries walks parents itself (10 s -> about 1 s on the real 340,000 names); it must still equal
+    the policy's own definition: enabled feed names, minus local names and names a listed parent covers."""
+    from dnscore.catalog import FEED_CATEGORIES
+    from dnscore.policy import candidate_names, is_local
+    names = ["a.b.c.example", "b.c.example", "c.example", "deep.x.y.z.test", "z.test", "solo", "co.uk",
+             "shop.co.uk", "printer.lab.local", "lab.local", "56.168.192.in-addr.arpa", "a.56.168.192.in-addr.arpa",
+             "x.lab.local.example", "lab.localhost", "q.e.d.c.b.a.test", "c.b.a.test"]
+    policies.seed_blocklist(conn, {"malware": names[:8], "advertising": names[8:]})
+    policies.set_category_enabled(conn, "social", False)
+    snapshot = policies.load_snapshot(conn)  # the original definition, over every listed name
+    listed = {name for name, category in snapshot.blocklist.items()
+              if category in FEED_CATEGORIES and category in snapshot.enabled
+              and not is_local(name, snapshot.local_zones)}
+    expected = {name for name in listed if listed.isdisjoint(candidate_names(name)[1:])}
+    assert set(feed_entries(conn).blocked) == expected
+    assert {"c.example", "z.test", "solo", "co.uk", "x.lab.local.example", "lab.localhost", "c.b.a.test"} <= expected
+    assert "a.b.c.example" not in expected and "shop.co.uk" not in expected
 
 
 def test_rpz_text_blocks_names_and_their_subdomains():

@@ -39,6 +39,22 @@ The installer (safe to run again; `--dry-run` prints every change instead of mak
 
 Everything it prints is also in `/var/log/sentinel-install.log`.
 
+**Without the VM (WSL 2 on Windows, Ubuntu 24.04 with systemd):** there is no host-only adapter, so skip
+step 2 and serve on the loopback address:
+
+```bash
+sudo bash /mnt/d/DNS/sentinel-dns/scripts/install.sh --no-network --ip 127.0.0.1/8 --skip-measure
+```
+
+The dashboard is then `https://localhost` from Windows, and only programs inside WSL can use the DNS
+server (127.0.0.1). Two differences from the VM:
+
+* WSL stops an idle distribution shortly after its last terminal closes, which stops named and the
+  dashboard with it. Keep an Ubuntu terminal open, or raise WSL's idle timeouts in `%UserProfile%\.wslconfig`.
+* WSL's default kernel starts with AppArmor off, so the named profile the installer extends is not
+  enforced there (`cat /sys/module/apparmor/parameters/enabled` prints `N`). Use the VM when the
+  hardening matters.
+
 ## 3. Use it
 
 * Dashboard: `https://192.168.56.10` from Windows (accept the self-signed certificate once). The first
@@ -50,6 +66,22 @@ Everything it prints is also in `/var/log/sentinel-install.log`.
 * A real client: another VM on the host-only network with DNS server `192.168.56.10`.
 * Terminal (in the VM): `dnsctl status`, `dnsctl record add A printer2 192.168.56.41`,
   `dnsctl block add bad.example.com --category malware`, `dnsctl test www.lab.local`, `dnsctl logs --follow`.
+
+### This Windows PC uses Sentinel only while it runs
+
+Never point Windows at Sentinel with a fixed DNS setting or NRPT rule. When Sentinel is not there (WSL
+stops when idle, the VM is off, the PC was shut down), every network then shows "connected, no internet".
+Networks whose router or ISP answers all DNS itself hide the fault, so it seems to hit only some networks.
+
+`powershell -ExecutionPolicy Bypass -File scripts\windows\sentinel-dns.ps1 install` (asks for administrator
+rights once) installs a guard instead:
+
+* While Sentinel runs and answers for its own zone (`lab.local`), every lookup on this PC goes to it.
+* When Sentinel stops, or cannot reach the internet on the current network, the PC is back on the
+  network's own DNS within seconds. A startup task removes the rule, so the PC always starts normally.
+* Sentinel in WSL is found automatically (its address changes on every WSL start). For a VM or
+  Raspberry Pi: `... install -Server 192.168.56.10`.
+* `... status` shows the current state and the guard's last events. `... uninstall` removes everything.
 
 ## 4. Measurements
 

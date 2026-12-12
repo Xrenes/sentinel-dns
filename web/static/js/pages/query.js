@@ -1,4 +1,4 @@
-/* Query tester: resolve a name and explain the answer (zone, policy, upstream, DNSSEC, ML). */
+/* Query tester: resolve a name and explain the answer (zone, policy, upstream, DNSSEC). */
 import { $, api, fmt, html, icon, sevBadge, storage, timeAgo } from '../core.js';
 import { clearFieldErrors, showFieldErrors, toast, withBusy } from '../ui.js';
 import { initShell } from '../shell.js';
@@ -33,19 +33,16 @@ function dnssecLabel(dnssec) {
 function policyCallout(policy) {
   if (policy.action === 'blocked') {
     const category = policy.category || { name: 'Other', color: '#d1d5db' };
-    const enforced = policy.enforced !== false;  // bind mode: Sentinel's policies do not reach named yet
     return html`
       <div class="callout" style="--accent:${category.color}">${icon('shield-alert')}
-        <div><strong>${enforced ? 'Blocked' : 'Would be blocked'} by ${policy.source_label}.</strong> Matched <code>${policy.matched}</code> in
-          <span style="color:${category.color}">${category.name}</span> ${sevBadge(policy.severity)}
-          ${policy.confidence ? ` · ML confidence ${policy.confidence.toFixed(2)}` : ''}.
-          ${enforced ? 'The resolver answered NXDOMAIN through the response policy zone.'
-            : 'Not blocked yet: once Sentinel sees this lookup in BIND\'s log it adds the name to the response-policy zone, so the next lookup is blocked. Clients get the answer below until then.'}</div>
+        <div><strong>Blocked by ${policy.source_label}.</strong> Matched <code>${policy.matched}</code> in
+          <span style="color:${category.color}">${category.name}</span> ${sevBadge(policy.severity)}.
+          The resolver answered NXDOMAIN through the response policy zone.</div>
       </div>`;
   }
   if (policy.source === 'policy') {
     return html`<div class="callout" style="--accent:#22c55e">${icon('shield-check')}
-      <div><strong>Allowed by rule.</strong> <code>${policy.matched}</code> is on the allow list, so feeds and the ML detector are skipped.</div></div>`;
+      <div><strong>Allowed by rule.</strong> <code>${policy.matched}</code> is on the allow list, so the threat feeds are skipped.</div></div>`;
   }
   return '';
 }
@@ -61,20 +58,6 @@ function answersTable(answers) {
           <td class="cell-dim">${fmt.int(a.ttl)}</td><td class="cell-strong cell-wrap" title="${a.value}">${a.value}</td>
         </tr>`)}</tbody>
     </table></div>`;
-}
-
-function mlBox(ml) {
-  const tone = { malicious: 'tone-red', suspicious: 'tone-amber' }[ml.label] || 'tone-green';
-  return html`
-    <div class="field">
-      <div class="range-head"><span class="field-label">ML risk · ${ml.model}</span>
-        <span class="${tone}">${ml.score.toFixed(2)} · ${ml.label.toUpperCase()}</span></div>
-      <div class="gauge" role="meter" aria-valuemin="0" aria-valuemax="1" aria-valuenow="${ml.score}" aria-label="ML risk score"><span class="gauge-mask"></span></div>
-      <div class="gauge-scale"><span>benign</span><span>suspicious</span><span>malicious</span></div>
-      ${ml.reasons.length
-        ? html`<ul class="reason-list">${ml.reasons.map((reason) => html`<li>${reason}</li>`)}</ul>`
-        : html`<p class="muted-note">No risk signals in this name.</p>`}
-    </div>`;
 }
 
 function renderResult(data) {
@@ -95,12 +78,7 @@ function renderResult(data) {
       ${data.error ? html`<div class="callout" style="--accent:#ef4444">${icon('circle-alert')}<div>${data.error}</div></div>` : ''}
       ${policyCallout(data.policy)}
       ${answersTable(data.answers)}
-      ${mlBox(data.ml)}
     </div>`;
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    const mask = $('.gauge-mask', result);
-    if (mask) mask.style.transform = `scaleX(${1 - data.ml.score})`;
-  }));
 }
 
 function renderHistory() {

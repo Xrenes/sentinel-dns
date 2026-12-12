@@ -5,7 +5,7 @@ import { initShell, markUpdated } from '../shell.js';
 import { COLORS, PALETTE, barChart, doughnutChart, latencyChart, setSeries, trafficChart } from '../charts.js';
 
 const REFRESH_MS = 30000;
-const SOURCE_COLORS = { feed: '#3b82f6', policy: '#facc15', ml: '#a78bfa' };
+const SOURCE_COLORS = { feed: '#3b82f6', policy: '#facc15' };
 const RANGE_NOTES = { '24h': 'Last 24 hours, hourly buckets', '7d': 'Last 7 days, daily buckets' };
 
 initShell();

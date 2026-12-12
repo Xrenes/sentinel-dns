@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 import random
-from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
@@ -11,7 +10,7 @@ from flask import Flask, jsonify, render_template, request, url_for
 
 from dnscore import APP_NAME, __version__, db
 from dnscore.bind.logs import BindLogIngestor
-from dnscore.bind.sync import BindSync
+from dnscore.bind.statschannel import StatsSampler
 from dnscore.config import Config, load_config, write_private_file
 from dnscore.demo.simulator import TrafficSimulator, backfill
 from dnscore.passwords import INITIAL_PASSWORD_FILE
@@ -31,8 +30,8 @@ def _save_generated_password(cfg: Config, password: str) -> None:
     target = cfg.db_path.parent / INITIAL_PASSWORD_FILE
     target.unlink(missing_ok=True)  # stale file from an earlier database
     write_private_file(target, f"username: admin\npassword: {password}\n")
-    logger.warning("First administrator created. Credentials saved to %s - you must change the password "
-                   "at the first login; the file is deleted afterwards.", target)
+    logger.warning("First administrator created. Credentials saved to %s - change the password on Settings "
+                   "whenever you like.", target)
 
 
 def _prepare_database(cfg: Config) -> None:
@@ -52,25 +51,11 @@ def _prepare_database(cfg: Config) -> None:
         conn.close()
 
 
-def _rpz_publisher(cfg: Config) -> Callable[[], None]:
-    """bind mode: republish the response-policy zone after the log ingestor listed new ML detections.
-
-    Failures propagate: the ingestor logs them and retries later.
-    """
-    def publish() -> None:
-        conn = db.connect(cfg.db_path)
-        try:
-            BindSync(cfg.bind).publish_rpz(conn, cfg, now=now_ts(), feeds=False)  # the large feeds zone is unchanged
-        finally:
-            conn.close()
-
-    return publish
-
-
 def _log_ingestor(cfg: Config) -> BindLogIngestor | None:
     if cfg.mode != "bind" or not cfg.background_jobs:
         return None
-    return BindLogIngestor(cfg.db_path, cfg.bind.log_file, on_blocklist_change=_rpz_publisher(cfg))
+    return BindLogIngestor(cfg.db_path, cfg.bind.log_file,
+                           on_poll=StatsSampler(cfg.bind.stats_url))
 
 
 def _asset_url(path: str) -> str:

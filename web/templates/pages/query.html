@@ -16,7 +16,7 @@
       <label class="field">
         <span class="field-label">Type</span>
         <select class="select select-lg" name="type">
-          {% for t in ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'PTR', 'SOA'] %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+          {% for t in ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'PTR', 'SOA', 'SRV', 'CAA', 'DNSKEY', 'DS'] %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
         </select>
         <span class="field-error"></span>
       </label>
@@ -44,7 +44,7 @@
     <div class="panel-body" id="result">
       <div class="empty-state">
         {{ icon('radar', 'empty-icon') }}
-        <p>Run a query to see how Sentinel answers it: local zone, policy decision, upstream resolution, DNSSEC and ML risk.</p>
+        <p>Run a query to see how Sentinel answers it: local zone, policy decision, upstream resolution and DNSSEC.</p>
       </div>
     </div>
   </article>

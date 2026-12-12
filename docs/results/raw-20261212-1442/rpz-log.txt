@@ -1,0 +1,3 @@
+12-Dec-2026 14:41:43.193 rpz: info: client @0x7487073847e8 127.0.0.1#46556 (amiprotected.it): view lab: rpz QNAME NXDOMAIN rewrite amiprotected.it/A/IN via amiprotected.it.rpz-feeds.local
+12-Dec-2026 14:41:43.197 rpz: info: client @0x7487073847e8 127.0.0.1#46556 (amiprotected.it): view lab: rpz QNAME NXDOMAIN rewrite amiprotected.it/A/IN via amiprotected.it.rpz-feeds.local
+12-Dec-2026 14:42:14.256 rpz: info: client @0x7487213868a8 127.0.0.1#39300 (amiprotected.it): view lab: rpz QNAME NXDOMAIN rewrite amiprotected.it/A/IN via amiprotected.it.rpz-feeds.local

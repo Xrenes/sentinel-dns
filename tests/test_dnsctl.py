@@ -178,3 +178,15 @@ def test_module_entry_point_shows_help():
     assert result.returncode == 0
     for command in ("record", "block", "blocklist", "dnssec", "test", "stats", "logs", "check", "sync", "status"):
         assert command in result.stdout
+
+
+def test_acl_shows_and_sets_the_recursion_networks(run, conn):
+    from dnscore.repositories import settings
+
+    assert "10.0.0.0/8" in run("acl").output  # every private network by default
+    bind = FakeBind()
+    result = run("acl", "192.168.56.0/24", "192.168.137.0/24", bind=bind, mode="bind")
+    assert result.exit_code == 0, result.output
+    assert "192.168.56.0/24, 192.168.137.0/24" in result.output and bind.events == ["config"]
+    assert settings.get(conn, "acl") == ["192.168.56.0/24", "192.168.137.0/24"]
+    assert run("acl", "not-a-network").exit_code == 1

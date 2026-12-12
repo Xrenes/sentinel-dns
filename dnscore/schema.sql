@@ -90,11 +90,13 @@ CREATE TABLE IF NOT EXISTS custom_rules (
     created_at INTEGER NOT NULL
 );
 
--- Block rules for one device or subnet only (client is a normalised CIDR, e.g. 192.168.56.50/32).
+-- Rules for one device or subnet only (client is a normalised CIDR, e.g. 192.168.56.50/32).
+-- action: block or allow; domain '*' with block cuts the device off the Internet (its allow rules still work).
 CREATE TABLE IF NOT EXISTS device_rules (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     client     TEXT    NOT NULL,
     domain     TEXT    NOT NULL,
+    action     TEXT    NOT NULL DEFAULT 'block' CHECK (action IN ('block', 'allow')),
     category   TEXT    NOT NULL DEFAULT 'other',
     note       TEXT    NOT NULL DEFAULT '',
     created_by TEXT    NOT NULL,
@@ -121,3 +123,14 @@ CREATE TABLE IF NOT EXISTS query_log (
 );
 CREATE INDEX IF NOT EXISTS idx_query_log_ts ON query_log (ts);
 CREATE INDEX IF NOT EXISTS idx_query_log_action_ts ON query_log (action, ts);
+CREATE INDEX IF NOT EXISTS idx_query_log_client_ts ON query_log (client_ip, ts);  -- per-device pages
+
+-- bind mode: how much named's resolver counters grew since the previous sample (one row per minute with
+-- traffic). Gives the cache hit rate and the estimated response time, which BIND's query log does not carry.
+CREATE TABLE IF NOT EXISTS bind_stats (
+    ts           INTEGER PRIMARY KEY,
+    cache_hits   INTEGER NOT NULL,
+    cache_misses INTEGER NOT NULL,
+    upstream     INTEGER NOT NULL,  -- answers from upstream servers with a measured round trip
+    upstream_ms  REAL    NOT NULL   -- their estimated total round-trip time
+);
