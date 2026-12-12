@@ -90,7 +90,7 @@ def change_password():
     sessions.revoke_user(conn, user.id, keep_token=session_token())  # sign out every other device
     if user.must_change_password:
         users.clear_must_change(conn, user.id)
-    if user.username == "admin":
+    if user.must_change_password or user.username == "admin":
         _retire_initial_password_file()  # the generated first password stops being valid once admin changes it
     audit.record(conn, user.username, "user.password", "changed own password", now=now)
     return ok({"changed": True})
