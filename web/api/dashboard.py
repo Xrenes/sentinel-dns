@@ -1,6 +1,7 @@
 """Dashboard, analytics, system status and threat-log endpoints."""
 from __future__ import annotations
 
+import ipaddress
 import sqlite3
 from collections.abc import Iterable
 from datetime import tzinfo
@@ -8,9 +9,9 @@ from datetime import tzinfo
 from flask import current_app, request
 
 from dnscore.bind import statschannel
-from dnscore.catalog import CATEGORY_BY_KEY, SEVERITIES, SOURCE_LABELS, category_view
+from dnscore.catalog import CATEGORY_BY_KEY, SERVICES, SEVERITIES, SOURCE_LABELS, category_view
 from dnscore.errors import ValidationError
-from dnscore.repositories import audit, clients, querylog, stats
+from dnscore.repositories import audit, clients, policies, querylog, settings, stats
 from dnscore.repositories.querylog import ThreatFilter
 from dnscore.services.status import system_status
 from dnscore.timeutil import get_zone, local_midnight, now_ts, range_start
@@ -98,7 +99,8 @@ def _analytics_payload(range_key: str) -> dict:
 @bp.get("/status")
 @login_required
 def status():
-    return ok(_status(get_db(), now_ts()))
+    conn = get_db()
+    return ok({**_status(conn, now_ts()), "protection": settings.protection(conn)})
 
 
 @bp.get("/threats")
@@ -143,19 +145,52 @@ def client_list():
     conn, now = get_db(), now_ts()
     range_key = _client_range()
     return ok({"range": range_key,
-               **clients.overview(conn, range_start(range_key, now), clients.device_names(conn))})
+               **clients.overview(conn, range_start(range_key, now), clients.device_names(conn), now=now)})
+
+
+def _device_rules(conn: sqlite3.Connection, ip: str) -> list[dict]:
+    """Firewall rules that apply to this device: its own, plus rules for a subnet it belongs to (own = False)."""
+    address = ipaddress.ip_address(ip)
+    own = str(ipaddress.ip_network(ip))
+    return [{**rule, "own": rule["client"] == own} for rule in policies.list_device_rules(conn)
+            if address in ipaddress.ip_network(rule["client"])]
 
 
 @bp.get("/clients/detail")
 @login_required
 def client_detail():
-    """One device's traffic report (?ip=...)."""
+    """One device's report (?ip=...): totals, graph, apps with estimated time, sites, blocked lookups, rules."""
     conn, now = get_db(), now_ts()
     range_key = _client_range()
     ip = validate_ip(request.args.get("ip") or "", field="ip")
     return ok({"range": range_key, **clients.detail(
         conn, ip, since=range_start(range_key, now), now=now, range_key=range_key, tz=_zone(),
-        hostnames=clients.device_names(conn))})
+        hostnames=clients.device_names(conn)), "rules": _device_rules(conn, ip),
+        "services": [{"key": service.key, "name": service.name} for service in SERVICES]})
+
+
+def _cursor(value: str | None) -> tuple[int, int] | None:
+    if not value:
+        return None
+    parts = value.split(",")
+    if len(parts) != 2 or not all(part.isdigit() for part in parts):
+        raise ValidationError("before must be 'ts,id'", "before")
+    return int(parts[0]), int(parts[1])
+
+
+@bp.get("/clients/activity")
+@login_required
+def client_activity():
+    """One device's lookups, newest first (?ip=&before=ts,id&after=id&action=&q=&app=&limit=)."""
+    ip = validate_ip(request.args.get("ip") or "", field="ip")
+    action = _optional_choice(request.args.get("action"), ("allowed", "blocked"), "action", "Result")
+    after = request.args.get("after")
+    if after is not None and not after.isdigit():
+        raise ValidationError("after must be a row id", "after")
+    return ok(clients.activity(
+        get_db(), ip, limit=query_int("limit", 50, 1, clients.ACTIVITY_MAX), before=_cursor(request.args.get("before")),
+        after_id=int(after) if after else None, action=action, search=(request.args.get("q") or "").strip(),
+        app=(request.args.get("app") or "").strip() or None))
 
 
 @bp.put("/clients/name")

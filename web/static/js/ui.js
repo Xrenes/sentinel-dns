@@ -126,7 +126,7 @@ export function openModal({ title, body, actions = [], wide = false, onClose } =
   return modal;
 }
 
-export function confirmDialog({ title, message, confirmLabel = 'Confirm', danger = false }) {
+export function confirmDialog({ title, message, confirmLabel = 'Confirm', danger = false, confirmIcon = null }) {
   return new Promise((resolve) => {
     let answered = false;
     const answer = (value) => {
@@ -140,7 +140,7 @@ export function confirmDialog({ title, message, confirmLabel = 'Confirm', danger
       body: html`<p class="modal-text">${message}</p>`,
       actions: [
         { label: 'Cancel', variant: 'ghost', onClick: () => answer(false) },
-        { label: confirmLabel, variant: danger ? 'danger' : 'primary', icon: danger ? 'trash-2' : 'check', onClick: () => answer(true) },
+        { label: confirmLabel, variant: danger ? 'danger' : 'primary', icon: confirmIcon || (danger ? 'trash-2' : 'check'), onClick: () => answer(true) },
       ],
       onClose: () => answer(false),
     });

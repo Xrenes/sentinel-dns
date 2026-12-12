@@ -320,3 +320,19 @@ def test_api_service_apply_and_remove(admin, conn):
     removed = admin.post("/api/policies/services/remove", json={"service": "tiktok"}).get_json()["data"]
     assert removed["removed"] == len(tiktok["domains"])
     assert admin.post("/api/policies/services", json={"service": "nope"}).status_code == 422
+
+
+def test_app_grouping_names_services_platforms_and_sites():
+    from dnscore.apps import app_filter, app_for, estimate_minutes, site_of
+
+    assert app_for("scontent.cdninstagram.com").key == "instagram"
+    assert app_for("youtubei.googleapis.com").name == "YouTube"  # the most specific listed name wins
+    assert app_for("maps.googleapis.com").name == "Google"
+    assert app_for("www.daffodilvarsity.edu.bd").key == "site:daffodilvarsity.edu.bd"
+    assert app_for("files.lab.local", ["lab.local"]).kind == "local"
+    assert app_for("4.3.2.1.in-addr.arpa").kind == "reverse"
+    assert site_of("localhost") == "localhost"
+    assert estimate_minutes([]) == 0 and estimate_minutes([5]) == 1
+    assert estimate_minutes([0, 5, 11]) == 7  # 0..5 one stretch (6 min); 11 is 6 minutes later (1 min)
+    assert "googleapis.com" in app_filter("google") and app_filter("site:x.example") == ("x.example",)
+    assert app_filter("nope") is None

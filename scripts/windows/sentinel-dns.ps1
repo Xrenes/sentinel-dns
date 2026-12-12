@@ -19,16 +19,22 @@
                  the current network. Otherwise it is removed within seconds and the PC uses the network's
                  own DNS. Stopping the guard removes the rule.
       reset      Removes the rule. Runs at startup, so the PC always starts with normal DNS.
+      on / off   The switch (no administrator rights). Off is the default: the PC uses Sentinel only after
+                 "on". "on" also starts Sentinel in WSL and keeps it awake; "off" lets WSL idle again.
+      tray       The switch as a taskbar icon (started at logon by "install"): grey = off, green = on,
+                 amber = on but Sentinel is not answering (normal DNS meanwhile). Click to switch.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\windows\sentinel-dns.ps1 install
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\windows\sentinel-dns.ps1 status
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File scripts\windows\sentinel-dns.ps1 off
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('install', 'uninstall', 'status', 'guard', 'reset')]
+    [ValidateSet('install', 'uninstall', 'status', 'guard', 'reset', 'on', 'off', 'tray')]
     [string]$Action = 'status',
     # Sentinel's own zone (SENTINEL_ZONE): only the real Sentinel answers for it.
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9.-]*$')]
@@ -50,6 +56,13 @@ $LogFile = Join-Path $InstallDir 'guard.log'
 $LoopSeconds = 5        # how quickly a stopped Sentinel is noticed
 $RecheckSeconds = 300   # full DNS check while everything works (2 queries in Sentinel's log each time)
 $RetrySeconds = 60      # full DNS check after a failed one
+# The switch lives in the user's own profile, so turning Sentinel on or off needs no administrator rights.
+# The guard runs as the same user and reads it; a missing file means OFF.
+$SwitchDir = Join-Path $env:LOCALAPPDATA 'SentinelDNS'
+$SwitchFile = Join-Path $SwitchDir 'switch-on'
+$KeepAwakeFile = Join-Path $SwitchDir 'keep-awake.pid'
+$TrayShortcut = 'Sentinel DNS switch.lnk'
+$DefaultDistro = 'Ubuntu-24.04'
 
 if ($Server) {
     $parsed = $null
@@ -157,6 +170,46 @@ function Get-NetworkKey {
     return ((@($profiles) + @($routes)) | Sort-Object) -join ';'
 }
 
+# --- the switch ------------------------------------------------------------------------------------------
+
+function Test-SwitchOn { return (Test-Path -LiteralPath $SwitchFile) }
+
+function Stop-KeepAwake {
+    if (-not (Test-Path -LiteralPath $KeepAwakeFile)) { return }
+    $id = (Get-Content -LiteralPath $KeepAwakeFile -ErrorAction SilentlyContinue | Select-Object -First 1) -as [int]
+    if ($id) {
+        $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if ($process -and $process.ProcessName -eq 'wsl') { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    }
+    Remove-Item -LiteralPath $KeepAwakeFile -Force -ErrorAction SilentlyContinue
+}
+
+function Start-KeepAwake {
+    # WSL stops a few seconds after its last process ends; one idle process keeps Sentinel running.
+    if ($Server) { return }  # a VM or Raspberry Pi runs on its own
+    if (Test-Path -LiteralPath $KeepAwakeFile) {
+        $id = (Get-Content -LiteralPath $KeepAwakeFile -ErrorAction SilentlyContinue | Select-Object -First 1) -as [int]
+        if ($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) { return }
+    }
+    $distro = if ($script:WslDistro) { $script:WslDistro } else { $DefaultDistro }
+    $process = Start-Process -FilePath 'wsl.exe' -ArgumentList @('-d', $distro, '--', 'sleep', 'infinity') `
+        -WindowStyle Hidden -PassThru
+    Set-Content -LiteralPath $KeepAwakeFile -Value $process.Id -Encoding ASCII
+}
+
+function Set-Switch([bool]$On) {
+    if (-not (Test-Path -LiteralPath $SwitchDir)) { New-Item -ItemType Directory -Path $SwitchDir | Out-Null }
+    if ($On) {
+        Set-Content -LiteralPath $SwitchFile -Value (Get-Date -Format s) -Encoding ASCII
+        Start-KeepAwake
+        'Sentinel DNS switched ON: this PC uses Sentinel as soon as it answers (a few seconds).'
+    } else {
+        Remove-Item -LiteralPath $SwitchFile -Force -ErrorAction SilentlyContinue
+        Stop-KeepAwake
+        'Sentinel DNS switched OFF: this PC is back on normal DNS within a few seconds.'
+    }
+}
+
 # --- the guard -------------------------------------------------------------------------------------------
 
 function Invoke-Guard {
@@ -182,7 +235,10 @@ function Invoke-Guard {
                 $network = Get-NetworkKey
                 if ($network -ne $lastNetwork) { $lastNetwork = $network; $nextFull = $now }  # another network: check now
                 $reason = $null
-                if ($Server) {
+                if (-not (Test-SwitchOn)) {
+                    $reason = 'switched off'
+                    $nextFull = [datetime]::MinValue  # check at once when switched back on
+                } elseif ($Server) {
                     $address = $Server
                 } elseif (-not (Test-WslRunning)) {
                     $address = $null
@@ -196,6 +252,7 @@ function Invoke-Guard {
                     }
                     if (-not $address) { $reason = 'Sentinel is not answering in WSL' }
                 }
+                if (-not $reason -and -not $address) { $reason = 'Sentinel is not answering' }
                 if (-not $reason -and -not (Test-DnsPort $address)) {
                     Start-Sleep -Seconds 1
                     if (-not (Test-DnsPort $address)) {
@@ -226,10 +283,122 @@ function Invoke-Guard {
     }
 }
 
+# --- the tray icon ---------------------------------------------------------------------------------------
+
+function New-DotIcon([System.Drawing.Color]$Color) {
+    $bitmap = New-Object System.Drawing.Bitmap 16, 16
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $graphics.FillEllipse((New-Object System.Drawing.SolidBrush $Color), 1, 1, 14, 14)
+    $graphics.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::White), 1.5), 1, 1, 14, 14)
+    $graphics.Dispose()
+    return [System.Drawing.Icon]::FromHandle($bitmap.GetHicon())
+}
+
+function Get-TrayState {
+    if (-not (Test-SwitchOn)) { return 'off' }
+    if ((Get-SentinelRules).Count -gt 0) { return 'on' }
+    return 'waiting'
+}
+
+function Invoke-Tray {
+    $mutex = New-Object System.Threading.Mutex($false, 'Local\SentinelDnsTray')
+    if (-not $mutex.WaitOne(0)) { return }  # one icon per user
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $icons = @{
+        off     = New-DotIcon ([System.Drawing.Color]::FromArgb(140, 140, 140))
+        on      = New-DotIcon ([System.Drawing.Color]::FromArgb(34, 197, 94))
+        waiting = New-DotIcon ([System.Drawing.Color]::FromArgb(234, 179, 8))
+    }
+    $texts = @{
+        off     = 'Sentinel DNS: OFF - normal DNS'
+        on      = 'Sentinel DNS: ON - lookups go to Sentinel'
+        waiting = 'Sentinel DNS: ON, waiting - normal DNS until Sentinel answers'
+    }
+    $tray = New-Object System.Windows.Forms.NotifyIcon
+    $menu = New-Object System.Windows.Forms.ContextMenuStrip
+    $toggle = $menu.Items.Add('Turn ON')
+    $dashboard = $menu.Items.Add('Open dashboard')
+    [void]$menu.Items.Add('-')
+    $quit = $menu.Items.Add('Hide this icon (switch keeps its state)')
+    $tray.ContextMenuStrip = $menu
+    $script:trayState = $null
+
+    $refresh = {
+        $state = Get-TrayState
+        if ($state -ne $script:trayState) {
+            if ($script:trayState) { $tray.ShowBalloonTip(3000, 'Sentinel DNS', $texts[$state], 'Info') }
+            $script:trayState = $state
+            $tray.Icon = $icons[$state]
+            $tray.Text = $texts[$state]
+            $toggle.Text = if ($state -eq 'off') { 'Turn ON' } else { 'Turn OFF' }
+        }
+    }
+    $switch = {
+        Set-Switch (-not (Test-SwitchOn)) | Out-Null
+        & $refresh
+    }
+    $toggle.add_Click($switch)
+    $tray.add_MouseClick({ param($sender, $e) if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { & $switch } })
+    $dashboard.add_Click({
+        $url = if ($Server) { "https://$Server/" } else { 'https://localhost/' }
+        Start-Process $url
+    })
+    $quit.add_Click({ $tray.Visible = $false; [System.Windows.Forms.Application]::Exit() })
+
+    $timer = New-Object System.Windows.Forms.Timer
+    $timer.Interval = 2000
+    $timer.add_Tick($refresh)
+    & $refresh
+    $tray.Visible = $true
+    $timer.Start()
+    try { [System.Windows.Forms.Application]::Run() } finally {
+        $timer.Stop(); $tray.Visible = $false; $tray.Dispose(); $mutex.ReleaseMutex()
+    }
+}
+
+function Set-TrayShortcuts([string]$ScriptPath, [bool]$Create) {
+    $shell = New-Object -ComObject WScript.Shell
+    $folders = @([Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('Desktop'))
+    foreach ($folder in $folders) {
+        $path = Join-Path $folder $TrayShortcut
+        if (-not $Create) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; continue }
+        $link = $shell.CreateShortcut($path)
+        $link.TargetPath = Join-Path $PSHOME 'powershell.exe'
+        $options = "-Zone $Zone"
+        if ($Server) { $options += " -Server $Server" }
+        $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" tray $options"
+        $link.Description = 'Sentinel DNS on/off switch (taskbar icon)'
+        $link.IconLocation = "$env:SystemRoot\System32\imageres.dll,101"
+        $link.Save()
+    }
+}
+
 # --- install / uninstall / status ------------------------------------------------------------------------
+
+function Stop-OldCopies {
+    # A guard that is still running keeps the code it started with (and the task refuses a second copy), and
+    # an old tray icon keeps its old -Server: stop both so the new copy takes over.
+    if (Get-ScheduledTask -TaskName $GuardTask -ErrorAction SilentlyContinue) {
+        Stop-ScheduledTask -TaskName $GuardTask -ErrorAction SilentlyContinue
+    }
+    $old = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'sentinel-dns\.ps1"?\s+(guard|tray)\b' } |
+        ForEach-Object { $_.ProcessId })
+    foreach ($id in $old) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    if ($old.Count -gt 0) { Wait-Process -Id $old -Timeout 10 -ErrorAction SilentlyContinue }
+}
+
+function Start-TrayAsUser {
+    # Started through Explorer, the icon runs with the user's normal rights (not this elevated installer's)
+    # and is not a child of it, so "install" returns at once.
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Startup')) $TrayShortcut
+    if (Test-Path -LiteralPath $shortcut) { Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$shortcut`"" }
+}
 
 function Install-Guard {
     $user = if ($ForUser) { $ForUser } else { [Security.Principal.WindowsIdentity]::GetCurrent().Name }
+    Stop-OldCopies
     # A fresh folder that only administrators can change: the guard runs this copy with administrator rights.
     if (Test-Path $InstallDir) { Remove-Item $InstallDir -Recurse -Force }
     New-Item -ItemType Directory -Path $InstallDir | Out-Null
@@ -262,11 +431,14 @@ function Install-Guard {
     }
     Register-ScheduledTask @guard -Force | Out-Null
     Register-ScheduledTask @reset -Force | Out-Null
-    Write-Log "Guard installed for $user"
+    Set-TrayShortcuts $InstalledScript $true
+    Write-Log "Guard installed for $user (switch: $(if (Test-SwitchOn) { 'ON' } else { 'OFF' }))"
     Start-ScheduledTask -TaskName $GuardTask
+    Start-TrayAsUser
 }
 
 function Uninstall-Guard {
+    Stop-OldCopies
     foreach ($name in @($GuardTask, $ResetTask)) {
         if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
             Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
@@ -274,11 +446,14 @@ function Uninstall-Guard {
         }
     }
     Remove-SentinelRule | Out-Null
+    Set-TrayShortcuts '' $false
+    Stop-KeepAwake
     if (Test-Path $InstallDir) { Remove-Item $InstallDir -Recurse -Force }
     Write-Host 'Sentinel DNS guard removed. Windows DNS is back to normal.'
 }
 
 function Show-Status {
+    if (Test-SwitchOn) { 'Switch   : ON  (turn off: tray icon, or "sentinel-dns.ps1 off")' } else { 'Switch   : OFF (turn on: tray icon, or "sentinel-dns.ps1 on")' }
     $rules = Get-SentinelRules
     if ($rules.Count -gt 0) {
         "DNS rule : ON  - every lookup goes to Sentinel at $(@($rules[0].NameServers) -join ', ')"
@@ -316,6 +491,15 @@ function Invoke-Elevated {
 
 if ($Action -eq 'status') {
     Show-Status
+    exit 0
+}
+if ($Action -in @('on', 'off')) {
+    if ($Action -eq 'on' -and -not $Server) { Test-WslRunning | Out-Null }
+    Set-Switch ($Action -eq 'on')
+    exit 0
+}
+if ($Action -eq 'tray') {
+    Invoke-Tray
     exit 0
 }
 if ($Action -ne 'guard' -and -not (Test-Admin)) { Invoke-Elevated }

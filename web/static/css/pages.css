@@ -276,11 +276,59 @@
 .dl-num { width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
 .dl-pager { display: flex; justify-content: space-between; gap: 10px; }
 
-/* Users: per-device traffic report */
+/* Devices: the list and each device's own page */
 .panel-note { margin: 0 20px 8px; }
-.report-chart { position: relative; height: 220px; }
-.report-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-@media (max-width: 900px) { .report-grid { grid-template-columns: 1fr; } }
+.table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.device-link { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
+.device-link .icon { color: var(--blue); }
+.device-link:hover .cell-strong { color: var(--blue); }
+.device-ip { margin: 2px 0 0 24px; font-size: 12px; }
+.device-head { padding: 16px 20px; }
+.back-link { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; letter-spacing: 0.04em; color: var(--text-3); text-decoration: none; }
+.back-link:hover { color: var(--blue); }
+.device-head-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin: 12px 0; }
+.device-id { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.device-icon { display: grid; place-items: center; width: 48px; height: 48px; flex: none; border: 1px solid rgba(59, 130, 246, 0.35); border-radius: var(--radius-sm); background: var(--blue-bg); color: var(--blue); }
+.device-icon .icon { width: 26px; height: 26px; }
+.device-titles { min-width: 0; }
+.device-name { margin: 0; overflow: hidden; font-size: 22px; font-weight: 500; color: var(--text-strong); text-overflow: ellipsis; white-space: nowrap; }
+.device-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; }
+.device-head .rename-bar { margin: 0; }
+.kpi-text { font-size: 22px; }
+.control-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 900px) { .control-grid { grid-template-columns: minmax(0, 1fr); } }
+.control-box { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2); }
+.control-box .kv-heading { margin: 0; }
+.control-box .select { width: auto; min-width: 200px; flex: 1; }
+.control-state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; font-size: 13px; color: var(--text-2); }
+.control-rules { padding-top: 0; }
+.guard-paused { --accent: var(--red-500); align-items: center; margin-bottom: 12px; color: var(--red); }
+.app-list { display: flex; flex-direction: column; gap: 6px; max-height: 460px; overflow-y: auto; }
+.app-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+.app-row:hover { border-color: var(--border-3); }
+.app-row.is-active { border-color: var(--blue-500); background: var(--blue-bg); }
+.app-name { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; font-size: 13px; color: var(--text-strong); text-overflow: ellipsis; white-space: nowrap; }
+.app-kind { flex: none; padding: 1px 6px; border-radius: 4px; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); border: 1px solid var(--border-2); }
+.app-kind-app, .app-kind-platform { color: var(--blue); border-color: rgba(59, 130, 246, 0.35); }
+.app-kind-local, .app-kind-reverse { color: var(--green); border-color: rgba(34, 197, 94, 0.35); }
+.app-time { font-size: 13px; color: var(--green); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.app-bar { grid-column: 1 / -1; height: 5px; overflow: hidden; border-radius: 999px; background: #1f2937; }
+.app-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--green-500); }
+.app-meta { grid-column: 1 / -1; font-size: 11px; color: var(--text-3); }
 .mini-list { display: grid; gap: 8px; }
 .mini-row { display: grid; gap: 4px; padding: 2px 4px; border-radius: 6px; }
 .mini-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }

@@ -3,6 +3,7 @@
 Precedence: local zones > device allow > device block > allow rules > block rules > threat feeds.
 A device rule blocks (or allows) a name for one client or subnet only. A device block on EVERYTHING ('*')
 cuts that device off the Internet, except for the names its own allow rules let through.
+With protection switched off (the dashboard's master switch) nothing is blocked at all.
 """
 from __future__ import annotations
 
@@ -36,9 +37,11 @@ class PolicySnapshot:
     local_zones: tuple[str, ...]
     device_rules: Mapping[str, Mapping[str, str]] = field(default_factory=dict)  # client CIDR -> {domain: category}
     device_allow: Mapping[str, frozenset[str]] = field(default_factory=dict)  # client CIDR -> allowed domains
+    protection: bool = True  # the master switch: False = block nothing
 
 
 EVERYTHING = "*"  # a device rule for this "domain" matches every name
+PROTECTION_OFF = "protection-off"  # Decision.matched when the master switch let a name through
 
 
 def candidate_names(domain: str) -> tuple[str, ...]:
@@ -84,6 +87,8 @@ def _device_rule(snapshot: PolicySnapshot, names: tuple[str, ...], networks: lis
 def evaluate(snapshot: PolicySnapshot, domain: str, client: str | None = None) -> Decision:
     if is_local(domain, snapshot.local_zones):
         return Decision("allowed", matched="local-zone")
+    if not snapshot.protection:
+        return Decision("allowed", matched=PROTECTION_OFF)
     names = candidate_names(domain)
 
     networks = _networks(snapshot, client)

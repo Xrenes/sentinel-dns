@@ -10,6 +10,7 @@ from ..catalog import CATEGORIES, CATEGORY_BY_KEY, FEED_CATEGORIES
 from ..db import rows_to_dicts
 from ..errors import NotFoundError, ValidationError
 from ..policy import PolicySnapshot
+from . import settings
 
 _RULE_COLUMNS = "id, domain, action, category, note, created_by, created_at"
 _DEVICE_RULE_COLUMNS = "id, client, domain, action, category, note, created_by, created_at"
@@ -23,7 +24,8 @@ _SIGNATURE = (
     "(SELECT COUNT(*) || ':' || IFNULL(MAX(id), 0) FROM custom_rules), "
     "(SELECT COUNT(*) || ':' || IFNULL(MAX(id), 0) FROM device_rules), "
     "(SELECT group_concat(key || ':' || enabled, ',') FROM (SELECT key, enabled FROM categories ORDER BY key)), "
-    "(SELECT group_concat(name, ',') FROM (SELECT name FROM zones ORDER BY name))"
+    "(SELECT group_concat(name, ',') FROM (SELECT name FROM zones ORDER BY name)), "
+    "(SELECT value FROM settings WHERE key = 'protection')"
 )
 _SNAPSHOT_LOCK = threading.Lock()
 _SNAPSHOTS: dict[str, tuple[tuple, PolicySnapshot]] = {}
@@ -256,4 +258,5 @@ def _read_snapshot(conn: sqlite3.Connection) -> PolicySnapshot:
         block_rules={row["domain"]: row["category"] for row in rules if row["action"] == "block"},
         allow_rules=frozenset(row["domain"] for row in rules if row["action"] == "allow"),
         local_zones=tuple(row["name"] for row in conn.execute("SELECT name FROM zones")),
+        protection=settings.protection_on(settings.get(conn, "protection")),
     )

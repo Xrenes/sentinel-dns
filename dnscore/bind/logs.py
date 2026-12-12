@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import astuple, dataclass
+from dataclasses import astuple, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -147,6 +147,8 @@ def parse_line(line: str) -> QueryLine | RpzRewrite | None:
 
 def _labels(snapshot: PolicySnapshot, name: str, client: str | None = None) -> tuple[str, str, str, float | None]:
     """category, source, severity and confidence of a name BIND blocked (for this client), from Sentinel's policy."""
+    if not snapshot.protection:  # a block logged just before protection was switched off still gets its labels
+        snapshot = replace(snapshot, protection=True)
     decision = evaluate(snapshot, name, client)
     if decision.blocked:
         return decision.category, decision.source, decision.severity, None

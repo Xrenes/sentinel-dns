@@ -123,6 +123,7 @@ CREATE TABLE IF NOT EXISTS query_log (
 );
 CREATE INDEX IF NOT EXISTS idx_query_log_ts ON query_log (ts);
 CREATE INDEX IF NOT EXISTS idx_query_log_action_ts ON query_log (action, ts);
+CREATE INDEX IF NOT EXISTS idx_query_log_client_ts ON query_log (client_ip, ts);  -- per-device pages
 
 -- bind mode: how much named's resolver counters grew since the previous sample (one row per minute with
 -- traffic). Gives the cache hit rate and the estimated response time, which BIND's query log does not carry.

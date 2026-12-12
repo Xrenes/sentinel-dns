@@ -309,6 +309,28 @@ def update_settings(ctx: ChangeContext, payload: Mapping) -> dict:
     return settings.get_many(ctx.conn, SETTINGS_KEYS)
 
 
+def set_protection(ctx: ChangeContext, payload: Mapping) -> dict:
+    """The master switch. Off: Sentinel keeps answering every lookup but blocks nothing (BIND runs without its
+    response policy, so rules, feeds and device rules all pause); on: they apply again within seconds."""
+    enabled = validate_bool(payload, "enabled", "Protection")
+    if settings.protection(ctx.conn)["enabled"] == enabled:
+        return settings.protection(ctx.conn)  # already so: keep "since" (when it really changed)
+    previous = settings.get(ctx.conn, "protection")
+    settings.put(ctx.conn, "protection", {"enabled": enabled, "since": ctx.now, "by": ctx.actor})
+    detail = "blocking resumed" if enabled else "nothing is blocked for any device"
+    try:
+        if ctx.bind is not None:
+            ctx.bind.publish_config(ctx.conn, ctx.cfg)
+    except BindError as error:
+        if error.stage == "check":
+            settings.put(ctx.conn, "protection", previous)  # BIND refused it: keep the configuration that works
+        else:
+            _audit(ctx, "protection.on" if enabled else "protection.off", detail)  # saved; only the reload failed
+        raise
+    _audit(ctx, "protection.on" if enabled else "protection.off", detail)
+    return settings.protection(ctx.conn)
+
+
 def sign_zone(ctx: ChangeContext) -> dict:
     """demo: simulate a fresh signature. bind: `rndc sign` (named's dnssec-policy owns the keys)."""
     zone = ctx.cfg.zone

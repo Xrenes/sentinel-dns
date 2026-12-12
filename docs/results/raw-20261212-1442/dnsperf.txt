@@ -1,0 +1,23 @@
+DNS Performance Testing Tool
+Version 2.14.0
+
+[Status] Command line: dnsperf -s 127.0.0.1 -d /opt/sentinel/docs/results/raw-20261212-1442/dnsperf-queries.txt -l 10 -c 4 -Q 2000
+[Status] Sending queries (to 127.0.0.1:53)
+[Status] Started at: Sat Dec 12 14:42:15 2026
+[Status] Stopping after 10.000000 seconds
+[Status] Testing complete (time limit)
+
+Statistics:
+
+  Queries sent:         17317
+  Queries completed:    17317 (100.00%)
+  Queries lost:         0 (0.00%)
+
+  Response codes:       NOERROR 15153 (87.50%), NXDOMAIN 2164 (12.50%)
+  Average packet size:  request 30, response 65
+  Run time (s):         10.016084
+  Queries per second:   1728.919206
+
+  Average Latency (s):  0.002135 (min 0.000048, max 1.342755)
+  Latency StdDev (s):   0.021232
+

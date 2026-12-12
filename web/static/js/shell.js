@@ -1,6 +1,7 @@
-/* Application shell: sidebar collapse / mobile drawer, live clock, status indicator,
-   "last update" footer, keyboard shortcuts and card hover glow. */
-import { $, api, iconHref, poll, storage } from './core.js';
+/* Application shell: sidebar collapse / mobile drawer, live clock, status indicator, the protection
+   master switch, "last update" footer, keyboard shortcuts and card hover glow. */
+import { $, api, ctx, fmt, iconHref, poll, storage } from './core.js';
+import { confirmDialog, toast } from './ui.js';
 
 const COLLAPSE_KEY = 'sentinel.sidebar.collapsed';
 const MOBILE = window.matchMedia('(max-width: 760px)');
@@ -101,6 +102,66 @@ export function applyStatus(status) {
   if (text) text.textContent = active ? 'ACTIVE' : 'OFFLINE';
 }
 
+/* ---------- protection: the master on/off switch in the top bar ---------- */
+
+let protection = ctx.protection || { enabled: true };
+
+/** Show the switch state (top bar + banner); pages listen for "sentinel:protection" to refresh themselves. */
+export function applyProtection(state) {
+  if (!state) return;
+  const changed = (state.enabled !== false) !== (protection.enabled !== false);
+  protection = state;
+  const on = state.enabled !== false;
+  const button = $('#protection-switch');
+  if (button) {
+    button.classList.toggle('is-off', !on);
+    button.setAttribute('aria-checked', String(on));
+    $('#protection-state').textContent = `PROTECTION ${on ? 'ON' : 'OFF'}`;
+    $('#protection-sub').textContent = on ? 'blocking threats & ads' : 'nothing is blocked';
+    if (!button.disabled) button.title = on ? 'Click to turn protection OFF for every device' : 'Click to turn protection back ON';
+  }
+  const banner = $('#protection-banner');
+  if (banner) banner.hidden = on;
+  const since = $('#protection-since');
+  if (since) since.textContent = !on && state.since ? `Off since ${fmt.dateTime(state.since)}${state.by ? ` (turned off by ${state.by})` : ''}.` : '';
+  if (changed) document.dispatchEvent(new CustomEvent('sentinel:protection', { detail: state }));
+}
+
+async function switchProtection(enabled) {
+  const confirmed = await confirmDialog(enabled ? {
+    title: 'Turn protection ON?',
+    message: 'Sentinel blocks threats, ads, your rules and cut-off devices again, for every device, within a few seconds.',
+    confirmLabel: 'Turn ON',
+    confirmIcon: 'shield-check',
+  } : {
+    title: 'Turn protection OFF?',
+    message: 'Every device keeps its Internet and DNS, but Sentinel will block NOTHING: malware, phishing, ads, '
+      + 'trackers, your firewall rules and cut-off devices all get through until you turn it back on.',
+    confirmLabel: 'Turn OFF',
+    confirmIcon: 'shield-off',
+    danger: true,
+  });
+  if (!confirmed) return;
+  const button = $('#protection-switch');
+  button?.classList.add('is-busy');
+  try {
+    const { data } = await api('/api/protection', { method: 'PUT', body: { enabled } });
+    applyProtection(data);
+    toast(enabled ? 'Protection is ON: blocking resumed for every device' : 'Protection is OFF: nothing is blocked until you turn it back on',
+      enabled ? 'success' : 'info', 6000);
+  } catch (error) {
+    toast(error.message, 'error');
+  } finally {
+    button?.classList.remove('is-busy');
+  }
+}
+
+function setupProtection() {
+  applyProtection(protection);
+  $('#protection-switch')?.addEventListener('click', () => switchProtection(protection.enabled === false));
+  $('#protection-resume')?.addEventListener('click', () => switchProtection(true));
+}
+
 export function markUpdated(date = new Date()) {
   const el = $('#last-update');
   if (el) el.textContent = date.toLocaleString('en-US');
@@ -111,10 +172,12 @@ export function initShell({ pollStatus = true } = {}) {
   setupClock();
   setupShortcuts();
   setupGlow();
+  setupProtection();
   if (pollStatus) {
     poll(async () => {
       const { data } = await api('/api/status');
       applyStatus(data);
+      applyProtection(data.protection);
       markUpdated();
     }, STATUS_INTERVAL, () => applyStatus({ overall: 'offline' }));
   }

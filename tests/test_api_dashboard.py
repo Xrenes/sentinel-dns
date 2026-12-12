@@ -127,9 +127,10 @@ def test_status_endpoint(admin):
 
 def test_clients_lists_every_user_with_totals(admin, traffic):
     data = admin.get("/api/clients").get_json()["data"]
-    assert data["summary"] == {"users": 2, "queries": 6, "blocked": 4, "threats": 2}
+    assert data["summary"] == {"users": 2, "active": 2, "queries": 6, "blocked": 4, "threats": 2}
     first, second = data["clients"]
     assert (first["client_ip"], first["queries"], first["blocked"], first["threats"]) == ("192.168.56.101", 5, 3, 1)
+    assert first["active"] is True  # looked something up in the last 5 minutes
     assert second["client_ip"] == "192.168.56.102"
     assert second["top_category"]["key"] == "phishing"
 
@@ -142,6 +143,69 @@ def test_client_detail_report(admin, traffic):
     assert {c["category"]["key"] for c in data["categories"]} == {"advertising", "phishing", "other"}
     assert data["top_sites"] == [{"domain": "google.com", "count": 2}]
     assert data["threats"][0]["domain"] == "bad-actor.top"
+    assert data["active"] is True and data["rules"] == []
+    assert {"key": "instagram", "name": "Instagram"} in data["services"]
+
+
+def test_device_page_groups_lookups_into_apps_with_estimated_time(admin, conn):
+    now = int(time.time()) // 60 * 60
+    querylog.insert_rows(conn, [
+        # YouTube for 3 minutes (one stretch: lookups less than 5 minutes apart), then 20 minutes later again
+        event(now - 3000, "www.youtube.com", client="192.168.56.60"),
+        event(now - 2880, "i.ytimg.com", client="192.168.56.60"),
+        event(now - 1800, "youtubei.googleapis.com", client="192.168.56.60"),  # YouTube, not Google
+        event(now - 1500, "maps.googleapis.com", client="192.168.56.60"),
+        event(now - 1400, "news.bbc.co.uk", client="192.168.56.60"),
+        event(now - 1300, "graph.instagram.com", "blocked", category="social", source="policy", severity="low",
+              client="192.168.56.60"),
+    ])
+    data = admin.get("/api/clients/detail?ip=192.168.56.60").get_json()["data"]
+    apps = {app["key"]: app for app in data["apps"]}
+    assert apps["youtube"]["name"] == "YouTube" and apps["youtube"]["lookups"] == 3
+    assert apps["youtube"]["minutes"] == 4  # 3 min (two lookups 2 min apart) + 1 min later on
+    assert apps["youtube"]["service"] == "youtube"  # the page offers a block button for it
+    assert apps["google"]["lookups"] == 1 and apps["site:bbc.co.uk"]["kind"] == "site"
+    assert apps["instagram"]["blocked"] == 1 and apps["instagram"]["minutes"] == 0  # blocked: not used
+    assert data["summary"]["apps"] == 4
+    # the device's own time is one timeline of all its allowed lookups (apps side by side count once):
+    # minutes -50..-48 and -30..-24 (YouTube, Google and BBC less than 5 minutes apart)
+    assert data["summary"]["minutes"] == 3 + 7
+
+
+def test_device_activity_is_newest_first_and_filters(admin, traffic):
+    feed = admin.get("/api/clients/activity?ip=192.168.56.101").get_json()["data"]
+    assert [i["domain"] for i in feed["items"]] == ["bad-actor.top", "phishing-bank.net", "doubleclick.net",
+                                                     "google.com", "google.com"]
+    assert feed["items"][0]["app"] == "bad-actor.top" and feed["next"] is None
+    assert feed["items"][-1]["app"] == "Google"
+    blocked = admin.get("/api/clients/activity?ip=192.168.56.101&action=blocked").get_json()["data"]["items"]
+    assert len(blocked) == 3 and blocked[1]["category"]["key"] == "phishing"
+    assert [i["domain"] for i in admin.get("/api/clients/activity?ip=192.168.56.101&q=bank")
+            .get_json()["data"]["items"]] == ["phishing-bank.net"]
+    google = admin.get("/api/clients/activity?ip=192.168.56.101&app=google").get_json()["data"]["items"]
+    assert [i["domain"] for i in google] == ["doubleclick.net", "google.com", "google.com"]  # Google's ad server
+    # one page at a time, and the live feed asks only for newer rows
+    page = admin.get("/api/clients/activity?ip=192.168.56.101&limit=2").get_json()["data"]
+    assert len(page["items"]) == 2 and page["next"] is not None
+    older = admin.get(f"/api/clients/activity?ip=192.168.56.101&limit=2&before={page['next'][0]},{page['next'][1]}")
+    assert [i["domain"] for i in older.get_json()["data"]["items"]] == ["doubleclick.net", "google.com"]
+    newest = page["items"][0]["id"]
+    assert admin.get(f"/api/clients/activity?ip=192.168.56.101&after={newest}").get_json()["data"]["items"] == []
+
+
+def test_device_activity_rejects_bad_input(admin):
+    assert admin.get("/api/clients/activity?ip=nope").status_code == 422
+    assert admin.get("/api/clients/activity?ip=10.0.0.1&before=x").status_code == 422
+    assert admin.get("/api/clients/activity?ip=10.0.0.1&action=maybe").status_code == 422
+    assert admin.get("/api/clients/activity?ip=10.0.0.1&app=no-such-app").get_json()["data"]["items"] == []
+
+
+def test_device_rules_show_on_the_device_page(admin, traffic):
+    admin.post("/api/policies/device-rules", json={"client": "192.168.56.101", "action": "block", "everything": True})
+    admin.post("/api/policies/device-rules", json={"client": "192.168.56.0/24", "domain": "tiktok.com"})
+    rules = admin.get("/api/clients/detail?ip=192.168.56.101").get_json()["data"]["rules"]
+    assert {(r["domain"], r["own"]) for r in rules} == {("*", True), ("tiktok.com", False)}
+    assert admin.get("/api/clients/detail?ip=192.168.56.102").get_json()["data"]["rules"][0]["own"] is False
 
 
 def test_client_detail_rejects_bad_input(admin):

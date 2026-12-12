@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, panel_head %}
+
+{% block content %}
+<section class="card device-head reveal" style="--i:0">
+  <a class="back-link" href="{{ url_for('views.devices') }}">{{ icon('arrow-left', 'icon-sm') }}<span>All devices</span></a>
+  <div class="device-head-row">
+    <div class="device-id">
+      <span class="device-icon">{{ icon('monitor-smartphone') }}</span>
+      <div class="device-titles">
+        <h2 class="device-name" id="device-name">{{ device_ip }}</h2>
+        <div class="device-meta">
+          <span class="ip-chip" id="device-ip">{{ device_ip }}</span>
+          <span id="device-status" class="badge badge-muted">…</span>
+          <span class="cell-dim" id="device-seen"></span>
+        </div>
+      </div>
+    </div>
+    <div class="segmented" id="range-switch" role="tablist" aria-label="Time range">
+      <button type="button" class="is-active" data-value="24h" role="tab">24H</button>
+      <button type="button" data-value="7d" role="tab">7D</button>
+    </div>
+  </div>
+  {% if user.role == 'admin' %}
+  <form class="rename-bar" id="rename-form">
+    {{ icon('pencil', 'icon-sm') }}
+    <input class="input" name="name" maxlength="40" placeholder="Name this device, e.g. Ali's phone" aria-label="Device name">
+    <button class="btn btn-primary" type="submit">{{ icon('save', 'icon-sm') }}<span>Save name</span></button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="kpi-grid section-sm">
+  <article class="card kpi reveal" style="--i:1">
+    <div class="kpi-label">{{ icon('globe', 'icon-sm') }}Lookups</div>
+    <div class="kpi-value tone-blue" id="kpi-queries">0</div>
+    <div class="kpi-sub" id="kpi-sites">0 sites</div>
+  </article>
+  <article class="card kpi reveal" style="--i:2">
+    <div class="kpi-label">{{ icon('shield', 'icon-sm') }}Blocked</div>
+    <div class="kpi-value tone-red" id="kpi-blocked">0</div>
+    <div class="kpi-sub" id="kpi-threats">0 threats</div>
+  </article>
+  <article class="card kpi reveal" style="--i:3">
+    <div class="kpi-label" title="Estimated from the times the device looked names up: lookups less than 5 minutes apart count as one stretch of use">{{ icon('clock', 'icon-sm') }}Time online (est.)</div>
+    <div class="kpi-value tone-green" id="kpi-time">0 min</div>
+    <div class="kpi-sub" id="kpi-apps">0 apps and sites</div>
+  </article>
+  <article class="card kpi reveal" style="--i:4">
+    <div class="kpi-label">{{ icon('activity', 'icon-sm') }}Last lookup</div>
+    <div class="kpi-value tone-blue kpi-text" id="kpi-last">—</div>
+    <div class="kpi-sub" id="kpi-first">first seen —</div>
+  </article>
+</section>
+
+{% if user.role == 'admin' %}
+<section class="panel section reveal" style="--i:5">
+  {{ panel_head('Control this device', 'sliders-horizontal') }}
+  <div class="panel-body control-grid">
+    <div class="control-box">
+      <h3 class="kv-heading">{{ icon('globe', 'icon-sm') }} Internet access</h3>
+      <p class="control-state" id="net-state">…</p>
+      <div class="btn-row">
+        <button class="btn btn-danger" type="button" id="cut-off">{{ icon('ban', 'icon-sm') }}<span>Cut off the Internet</span></button>
+        <button class="btn btn-primary" type="button" id="restore" hidden>{{ icon('rotate-ccw', 'icon-sm') }}<span>Give the Internet back</span></button>
+      </div>
+      <p class="muted-note">Cut off: every name is blocked for this device only, except the lab's own names (such as www.lab.local).</p>
+    </div>
+    <div class="control-box">
+      <h3 class="kv-heading">{{ icon('shield', 'icon-sm') }} Block an app on this device</h3>
+      <form class="btn-row" id="service-form">
+        <select class="select" name="service" id="service-select" aria-label="App or service"></select>
+        <button class="btn btn-danger" type="submit" data-action="block">{{ icon('ban', 'icon-sm') }}<span>Block</span></button>
+        <button class="btn" type="submit" data-action="allow">{{ icon('circle-check', 'icon-sm') }}<span>Always allow</span></button>
+        <button class="btn btn-ghost" type="submit" data-action="remove">{{ icon('rotate-ccw', 'icon-sm') }}<span>Remove</span></button>
+      </form>
+      <p class="muted-note">Applies to this device only. DNS sees server names, so a service is blocked as a whole (all of Instagram, not only Reels).</p>
+    </div>
+  </div>
+  <div class="panel-body control-rules">
+    <h3 class="kv-heading">{{ icon('list', 'icon-sm') }} Rules for this device</h3>
+    <p class="callout guard-paused" id="rules-paused" hidden>{{ icon('shield-off', 'icon-sm') }}<span>Protection is switched OFF, so these rules are paused until it is turned back on.</span></p>
+    <div id="device-rules"><p class="muted-note">Loading…</p></div>
+  </div>
+</section>
+{% endif %}
+
+<section class="split section">
+  <article class="panel reveal" style="--i:6">
+    {% call panel_head('Apps & time (estimated)', 'layout-grid') %}
+    <div class="panel-actions"><span class="muted-note" title="DNS shows which servers a device contacts, not the screen: the time is estimated from when lookups happened">from DNS lookups</span></div>
+    {% endcall %}
+    <div class="panel-body"><div id="app-list" class="app-list"><p class="muted-note">Loading…</p></div></div>
+  </article>
+  <article class="panel reveal" style="--i:7">
+    {% call panel_head('Query traffic', 'chart-column') %}
+    <div class="panel-actions legend">
+      <span><i style="--c:#3b82f6"></i>ALLOWED</span>
+      <span><i style="--c:#ef4444"></i>BLOCKED</span>
+    </div>
+    {% endcall %}
+    <div class="panel-body"><div class="chart-box"><canvas id="device-chart" role="img" aria-label="This device's allowed and blocked lookups over time"></canvas></div></div>
+  </article>
+</section>
+
+<section class="three-col section">
+  <article class="panel reveal" style="--i:8">
+    {{ panel_head('Top sites', 'globe') }}
+    <div class="panel-body" id="top-sites"><p class="muted-note">Loading…</p></div>
+  </article>
+  <article class="panel reveal" style="--i:9">
+    {{ panel_head('Blocked categories', 'circle-x') }}
+    <div class="panel-body" id="blocked-categories"><p class="muted-note">Loading…</p></div>
+  </article>
+  <article class="panel reveal" style="--i:10">
+    {{ panel_head('Most blocked domains', 'shield-off') }}
+    <div class="panel-body" id="blocked-sites"><p class="muted-note">Loading…</p></div>
+  </article>
+</section>
+
+<section class="panel section reveal" id="activity-panel" style="--i:11">
+  {% call panel_head('Live activity', 'activity') %}
+  <div class="panel-actions">
+    <button class="live-toggle is-on" id="live-toggle" type="button" aria-pressed="true"><span class="dot dot-red pulse"></span>LIVE</button>
+  </div>
+  {% endcall %}
+  <form class="filter-bar" id="activity-filter" role="search">
+    <label class="input-icon filter-search">{{ icon('search') }}
+      <input class="input" name="q" placeholder="Search a domain…" autocomplete="off" data-search aria-label="Search lookups">
+    </label>
+    <select class="select" name="action" aria-label="Result">
+      <option value="">Allowed and blocked</option><option value="allowed">Allowed only</option><option value="blocked">Blocked only</option>
+    </select>
+    <span class="chip is-active" id="app-filter" hidden></span>
+  </form>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Time</th><th>Domain</th><th>App / site</th><th>Type</th><th>Result</th></tr></thead>
+      <tbody id="activity-body"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="pager">
+    <span class="muted-note" id="activity-info">Click a lookup for its details and real IP addresses.</span>
+    <div class="pager-buttons"><button class="btn" type="button" id="older" hidden>{{ icon('chevron-down') }}<span>Older lookups</span></button></div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="{{ asset('vendor/chart.umd.min.js') }}"></script>{% endblock %}

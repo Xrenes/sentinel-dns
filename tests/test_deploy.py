@@ -98,7 +98,7 @@ def test_measurements_cover_the_design_test_plan():
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
-@pytest.mark.parametrize("name", ["install.sh", "measure.sh"])
+@pytest.mark.parametrize("name", ["install.sh", "measure.sh", "vm/bootstrap.sh"])
 def test_shell_scripts_parse(name):
     # bytes on stdin: works with any bash (on Windows Git Bash or the WSL launcher) and keeps the LF endings
     result = subprocess.run(["bash", "-n"], input=(SCRIPTS / name).read_bytes(), capture_output=True, check=False)
@@ -106,7 +106,7 @@ def test_shell_scripts_parse(name):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell only")
-@pytest.mark.parametrize("name", ["vm/setup-vm.ps1", "windows/sentinel-dns.ps1"])
+@pytest.mark.parametrize("name", ["vm/setup-vm.ps1", "windows/sentinel-dns.ps1", "windows/hotspot-dns.ps1"])
 def test_powershell_scripts_parse(name):
     script = SCRIPTS / name
     command = (f"$e = $null; [System.Management.Automation.Language.Parser]::ParseFile('{script}', [ref]$null, "
@@ -128,3 +128,40 @@ def test_windows_dns_rule_is_only_kept_while_sentinel_answers():
     assert "New-ScheduledTaskTrigger -AtStartup" in script and "'reset'" in script
     # the copy that runs with administrator rights lives in a folder only administrators can change
     assert "/inheritance:r" in script
+
+
+def test_windows_switch_is_off_by_default_and_needs_no_admin():
+    script = text(SCRIPTS / "windows" / "sentinel-dns.ps1")
+    guard = script.split("function Invoke-Guard", 1)[1].split("\nfunction ", 1)[0]
+    # the guard only adds the rule while the switch is on; a missing switch file means off
+    assert guard.index("Test-SwitchOn") < guard.index("Set-SentinelRule")
+    assert "function Test-SwitchOn { return (Test-Path -LiteralPath $SwitchFile) }" in script
+    assert "$env:LOCALAPPDATA" in script  # the user's own profile: on/off without administrator rights
+    dispatch = script.split("if ($Action -in @('on', 'off'))", 1)[1]
+    assert dispatch.index("exit 0") < dispatch.index("Invoke-Elevated")
+    # a tray icon at logon shows the state
+    assert "'Startup'" in script and "NotifyIcon" in script
+    # a reinstall replaces the running guard (its task refuses a second copy, so the old code would keep
+    # running) and starts the icon with the user's own rights, not the installer's
+    install = script.split("function Install-Guard", 1)[1].split("\nfunction ", 1)[0]
+    assert install.index("Stop-OldCopies") < install.index("Register-ScheduledTask")
+    assert "Stop-ScheduledTask" in script.split("function Stop-OldCopies", 1)[1].split("\nfunction ", 1)[0]
+    assert "Start-TrayAsUser" in install and "explorer.exe" in script
+
+
+def test_hotspot_helper_only_undoes_what_it_changed():
+    script = text(SCRIPTS / "windows" / "hotspot-dns.ps1")
+    assert script.isascii()
+    # "off" restores the states "on" found, so it never turns off forwarding the Windows hotspot set up itself
+    enable = script.split("function Enable-Forwarding", 1)[1].split("\nfunction ", 1)[0]
+    assert enable.index("$StateFile") < enable.index("Set-NetIPInterface")
+    assert "-Forwarding $state" in script.split("function Restore-Forwarding", 1)[1]
+    # the VM answers hotspot clients through the Windows host
+    installer = text(SCRIPTS / "install.sh")
+    assert "HOTSPOT_NET=192.168.137.0/24" in installer and 'ipv4.routes "$HOTSPOT_NET $HOST_GATEWAY"' in installer
+
+
+def test_vm_bootstrap_limits_the_ssh_key_to_the_windows_host():
+    script = text(SCRIPTS / "vm" / "bootstrap.sh")
+    assert 'from="%s"' in script and "HOST_ADDRESS=192.168.56.1" in script
+    assert script.rstrip().endswith('exec bash "$PROJECT/scripts/install.sh" "$@"')

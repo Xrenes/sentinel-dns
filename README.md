@@ -104,7 +104,9 @@ Legend: ✅ done · 🔄 in progress · ⬜ planned
 
 | Page | What it does |
 |------|--------------|
-| **Dashboard** | Live stat cards, recent threats, top blocked categories, system status; traffic analysis for 24 h / 7 d (traffic, record types, categories, sources, latency & cache, top domains); top devices, each with a traffic report |
+| **Top bar** | **PROTECTION ON/OFF** master switch on every page (admin): off = Sentinel still answers every lookup but blocks nothing, with a red banner until it is back on (`dnsctl protection on/off`) |
+| **Dashboard** | Live stat cards, recent threats, top blocked categories, system status; traffic analysis for 24 h / 7 d (traffic, latency & cache, top domains, top devices) |
+| **Devices** | Every device that uses the server (name, IP, active now / idle, lookups, blocked, threats); each device has its own page: live activity feed (filter, search, click for real IPs), apps and sites with estimated time, traffic graph, top sites, blocked categories and domains, rename, cut off the Internet, block or allow an app for that device |
 | **Firewall** | Block or allow a site for every device, **one device**, or a whole network (subnet); cut a device off the Internet; one-click block/allow of apps (Facebook, TikTok, YouTube, Netflix…); turn blocklist categories on/off, download the real threat feeds (StevenBlack, Phishing Army, URLhaus, EasyPrivacy, NoCoin; refreshed every 6 h on the server), custom allow/block rules |
 | **Threats** | Searchable, filterable, paginated log of blocked queries with live refresh and one-click *Unblock*; click a row for details and the site's real IP addresses |
 | **Domains** | Manage `lab.local` and its reverse zone: add/edit/delete A, AAAA, CNAME, MX, TXT, NS, SRV, CAA, PTR; view the generated BIND zone file |
@@ -185,7 +187,9 @@ The remaining bind-mode settings (rndc, checkers, server/port, RPZ zone name) ar
 Admin CLI: `python manage.py create-user alice --role viewer` · `python manage.py reset-password admin`
 
 DNS CLI (bind mode; installed as `dnsctl` on the VM): `dnsctl status` · `dnsctl record add A printer 192.168.56.40` ·
-`dnsctl block add bad.example --category malware` · `dnsctl block add youtube.com --device 192.168.56.50` · `dnsctl test www.lab.local` · `dnsctl logs --follow` · `dnsctl --help`
+`dnsctl block add bad.example --category malware` · `dnsctl block add youtube.com --device 192.168.56.50` · `dnsctl test www.lab.local` · `dnsctl logs --follow` · `dnsctl protection off|on` · `dnsctl acl 192.168.56.0/24 192.168.137.0/24` · `dnsctl --help`
+
+Windows host: `scripts\windows\sentinel-dns.ps1 install -Server 192.168.56.10` puts an on/off switch in the taskbar (this PC uses Sentinel only while it is ON and answering); `scripts\windows\hotspot-dns.ps1 on` lets phones on the laptop's Mobile Hotspot use the VM directly, so each phone shows on Devices.
 
 ## Tests
 

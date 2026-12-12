@@ -30,6 +30,20 @@ def update_settings():
     return ok(changes.update_settings(change_context(), json_body()))
 
 
+@bp.get("/protection")
+@login_required
+def get_protection():
+    """The master switch: is Sentinel blocking anything right now?"""
+    return ok(settings.protection(get_db()))
+
+
+@bp.put("/protection")
+@admin_required
+def set_protection():
+    """Turn all blocking off ({"enabled": false}) or back on, for every device at once."""
+    return ok(changes.set_protection(change_context(), json_body()))
+
+
 def _dnssec_view() -> dict:
     conn, cfg = get_db(), app_state().config
     zone = records.require_zone(conn, cfg.zone)

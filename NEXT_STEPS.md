@@ -1,81 +1,77 @@
 # Sentinel DNS — Next Steps
 
-_Last updated: 2026-11-28 · Showcase target: before 23 Dec 2026_
+_Last updated: 2026-12-11 · Showcase: 23 Dec 2026_
 
 ## Where things stand
 
-- Real BIND 9.18 server running in WSL (Ubuntu-24.04), dashboard at https://localhost. No demo data.
-- Verified on real data: blocking/unblocking, per-device rules, threat feeds (~340k names),
-  ad and tracker blocking, DNSSEC, Query Tester, users/roles, settings.
-- Live UI test: 69/69 passed. Test suite: 484 passed (Windows), 10 live BIND tests passed.
-- This PC sends its DNS to Sentinel only while Sentinel answers: guard from
-  `scripts\windows\sentinel-dns.ps1` (installed 2026-11-29; `status` / `uninstall`). The earlier fixed
-  NRPT rule broke the internet on every network whenever WSL was stopped.
-- YouTube is blocked (7 custom rules, note "YouTube (app + videos)"). Delete them on Policies to unblock.
-- All code changes are **uncommitted** on `main`.
+- **Server:** VirtualBox VM `CSE324-Ubuntu` (Ubuntu 24.04), host-only address **192.168.56.10**.
+  Dashboard: https://192.168.56.10 (self-signed certificate: accept the browser warning once).
+  Installed with `sudo bash /media/sf_sentinel/scripts/vm/bootstrap.sh` (SSH for the Windows host only, then
+  `install.sh`). The old WSL copy is no longer used.
+- **This PC:** guard and tray switch from `scripts\windows\sentinel-dns.ps1`, pointing at 192.168.56.10.
+  The switch is **OFF** (normal DNS). Tray shield → ON sends this PC's DNS to Sentinel, only while Sentinel answers.
+- **Tests (2026-12-12, on the VM):** measure.sh 20/20 (`docs/results/results-20261212-1442.md`), live HTTPS check
+  16/16 (sign-in, Devices list, device page apps/activity/blocking, protection OFF/ON against real BIND).
+  named, sentinel and nginx active; AppArmor enforces named. Full test suite passes on Windows.
+- **Recursion ACL on the VM:** 192.168.56.0/24 and 192.168.137.0/24 (`dnsctl acl`). A fresh install still starts
+  with every private network allowed, so run that command after installing on a new VM (otherwise T8 fails).
+- All work is on branch `feature/details-window-and-cleanup` (not pushed).
 
-## Feature plan (minimal, in build order)
+## Done on 2026-12-11
 
-### 1. Click a dashboard card → full report
-New **Reports** page, opened pre-filtered from each card:
+- **Devices page** (`/devices`): every device that used Sentinel, with name, IP, active now (last 5 minutes),
+  lookups, blocked, threats, sites, most blocked and last seen. Search; 24 hours / 7 days.
+- **Device page** (`/devices/<ip>`), opened by clicking a device:
+  - apps and estimated time online (lookups no more than 5 minutes apart count as one stretch; labelled an estimate);
+  - traffic chart, top sites, blocked categories, most blocked domains;
+  - live activity: every lookup, newest first, with search, allowed/blocked filter, filter by app, older lookups;
+  - admin controls: cut the device off the Internet or give it back, block or allow a service for this device only,
+    remove its rules, rename it.
+- **PROTECTION switch** in the top bar of every page (admins switch it; viewers only see it). OFF = nothing is
+  blocked for any device, lookups are still logged and lab names still answer; a red banner stays on every page
+  until it is ON again. Terminal: `dnsctl protection on|off`.
+- `dnsctl acl` shows or sets the networks allowed to resolve Internet names.
+- Windows installer stops old guard copies before installing; the tray starts as the signed-in user.
 
-| Card | Report |
-|---|---|
-| DNS Queries Today | Every lookup today: time, device (name + IP), domain, type, result |
-| Threats Blocked | Blocked lookups, with category and reason |
-| Queries Allowed | Allowed lookups |
-| Avg Response Time (est.) | Hour-by-hour estimate from BIND statistics, with lookups and cache hits |
+## Feature plan
 
-- Search (domain, device name/IP) as you type; filters for date range, result, device, category.
-- Pages of 100, newest first. CSV export optional.
-- Per-lookup response time does not exist in BIND's logs, so that report is hourly and labelled an estimate.
+1. **Reports page** (click a dashboard card → full report): not built. The Threats page (blocked lookups) and the
+   device pages (every lookup of a device) cover most of it. Decide: build or drop.
+2. **Device page**: done.
+3. **Blocklist category lists** ("View list" on the Firewall page): done.
+4. **Search on the Domains page**: done.
 
-### 2. Devices page
-- List of devices seen: name, IP, last seen, lookups today, blocked today.
-- Admins can rename a device ("Ali's phone"); viewers see names only. Names show everywhere.
-- Click a device → its traffic report: top sites, blocked attempts, activity over time, searchable query list.
-- Names are tied to IP. Use DHCP reservations on the router so IPs don't change.
+## Per-device view with the laptop hotspot (phone test still to do)
 
-### 3. Blocklist category lists (Policies page)
-- "View list" button on each category card → searchable, paged list of its domains.
-- **Half-built, not deployed:** started in `dnscore/repositories/policies.py`, `web/api/policies.py`,
-  `web/static/js/pages/policies.js`, `web/static/css/pages.css`. Finish (plus tests) or revert.
-  Note: these 4 files now have CRLF line endings; convert back to LF before committing.
+Windows Mobile Hotspot gives phones 192.168.137.x addresses and answers their DNS itself, so by default every phone
+shows up as the PC. To see each phone separately:
 
-### 4. Search on the Domains (records) page
-- Filter DNS records by name, type or value.
-
-## Ideas for later (not planned yet)
-- "Bypass prevention" category: block public DoH/DoT servers, Firefox `use-application-dns.net` signal, VPN sites.
-- One-click service blocking (YouTube, TikTok, Instagram, Netflix…).
-- Scheduled blocking (e.g. social media 9–5).
-- Per-device ad blocking on/off.
-- Safe Search enforcement; alerts (email/Telegram); PDF/CSV weekly report.
-- ML: **removed** (not in the proposal), 2026-12-05.
-
-## Deployment steps for network-wide control
-1. **Keep WSL running** — WSL stops when idle, which takes down the dashboard and Sentinel filtering for this PC
-   (the internet keeps working: the guard switches back to normal DNS). Fix: `vmIdleTimeout=-1` in
-   `C:\Users\HomePC\.wslconfig` (needs your OK), or keep a WSL window open.
-2. **Run Sentinel on a real network address** — a bridged Linux VM, Raspberry Pi or mini-PC, on a router you control.
-3. **Router DHCP DNS → Sentinel's IP** — every device is covered and appears separately.
-4. **Router firewall** — block outgoing port 53 and 853 except from Sentinel, so devices can't bypass it.
-5. **Phones anywhere (Wi-Fi + mobile data)** — Tailscale with Sentinel as its DNS server
-   (Android Private DNS set to Off/Automatic).
-6. **Optional test before a router:** this PC's Mobile Hotspot (phone joins, PC forwards its DNS to Sentinel).
-   Not yet verified. All hotspot devices would show as one device.
+1. Turn on Mobile Hotspot and join it with the phone.
+2. Run `scripts\windows\hotspot-dns.ps1 on` (asks for admin). It only turns on IP forwarding on the hotspot and
+   host-only adapters, and remembers the old values; `hotspot-dns.ps1 off` puts them back. No DNS or NRPT change.
+   **Not run yet: needs your OK.**
+3. On the phone, set DNS by hand to 192.168.56.10:
+   - iPhone: Settings → Wi-Fi → (i) → Configure DNS → Manual.
+   - Android: Private DNS Off; Wi-Fi → network → IP settings Static, DNS 1 = 192.168.56.10.
+4. The VM already sends answers for 192.168.137.0/24 back through the PC (192.168.56.1), and its ACL allows that network.
+5. The phone then appears on **Devices** as 192.168.137.x; click it for its own page.
 
 ## Open decisions
-- [ ] Approve the `.wslconfig` change to keep WSL running?
-- [ ] Which router/network to use for the showcase?
-- [ ] Finish or revert the half-built category list (step 3)?
-- [ ] Start building step 1 (Reports)?
-- [ ] Commit the current changes (on a new branch)?
-- [ ] Keep the YouTube block and "Social" category settings as they are?
+
+- [ ] OK to run `hotspot-dns.ps1 on` for the phone test?
+- [ ] Reports page: build or drop?
+- [ ] Push the branch and open a pull request to `main`?
+
+## Later (future work in the proposal, not for the showcase)
+
+Reels-only blocking, companion app, Tailscale for phones on mobile data, AI/ML, chatbot, Raspberry Pi.
+For a whole home or lab network: router DHCP hands out Sentinel as DNS, and the router blocks outgoing port 53/853
+from everything except Sentinel.
 
 ## Known limits (say these in the showcase)
-- DNS filtering sees domain names, not page content or data volume.
+
+- DNS filtering sees domain names, not page content or data volume. "Time online" is an estimate from lookups.
 - Encrypted DNS (browser "Secure DNS", Android Private DNS with a provider), VPNs and manual DNS bypass it
   unless the router blocks them.
 - YouTube/Facebook/Instagram ads can't be blocked by DNS without blocking the service.
-- AppArmor is off in WSL (a WSL limit); fine for the demo, use a real Linux host in production.
+- On the laptop hotspot, a phone shows up separately only if its DNS is set to 192.168.56.10 by hand.

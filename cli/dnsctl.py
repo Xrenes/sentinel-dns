@@ -120,8 +120,41 @@ def status(session: Session) -> None:
     now, cfg = now_ts(), session.cfg
     report = system_status(session.conn, mode=cfg.mode, started_at=now, now=now, zone=cfg.zone, bind=cfg.bind)
     click.echo(f"Sentinel DNS {report['version']} · mode {cfg.mode} · {report['overall'].upper()}")
+    click.echo(_protection_line(session))
     click.echo(_table(("COMPONENT", "STATE", "DETAIL"),
                       [(card["title"], card["state"], card["detail"]) for card in report["cards"]]))
+
+
+def _protection_line(session: Session) -> str:
+    state = settings.protection(session.conn)
+    if state["enabled"]:
+        return "Protection: ON (rules, threat feeds and device rules are blocking)"
+    since = f" since {_when(session, state['since'])}" if state["since"] else ""
+    return f"Protection: OFF{since} - nothing is blocked (turn on: dnsctl protection on)"
+
+
+@cli.command("acl")
+@click.argument("networks", nargs=-1)
+@click.pass_obj
+@_guard
+def acl_command(session: Session, networks: tuple[str, ...]) -> None:
+    """Show which networks may resolve Internet names, or set them (dnsctl acl 192.168.56.0/24 192.168.137.0/24)."""
+    if networks:
+        current = settings.get_many(session.conn, changes.SETTINGS_KEYS)
+        changes.update_settings(session.context(), {**current, "acl": list(networks)})
+    click.echo("Recursion allowed for: " + ", ".join(settings.get(session.conn, "acl")))
+    click.echo("(lab names are answered for everyone; other clients get REFUSED for Internet names)")
+
+
+@cli.command("protection")
+@click.argument("state", required=False, type=click.Choice(["on", "off"]))
+@click.pass_obj
+@_guard
+def protection_command(session: Session, state: str | None) -> None:
+    """Show the master switch, or turn all blocking off / back on for every device."""
+    if state is not None:
+        changes.set_protection(session.context(), {"enabled": state == "on"})
+    click.echo(_protection_line(session))
 
 
 # --- zone records ---------------------------------------------------------------------------------

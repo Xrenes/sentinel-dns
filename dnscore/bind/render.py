@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from ..catalog import FEED_CATEGORIES
 from ..config import BindLayout, Config
 from ..policy import candidate_names
+from ..repositories.settings import protection_on
 from ..validators import normalize_domain
 from ..zonefile import ZoneMeta, soa_rdata
 
@@ -56,6 +57,16 @@ def _listen(port: int) -> str:
     return f"    listen-on port {port} {{ any; }};\n    listen-on-v6 port {port} {{ any; }};\n"
 
 
+def _response_policy(layout: BindLayout, protection: object) -> str:
+    """The firewall: administrator rules first (their allow rules win), then the large feeds zone.
+    min-update-interval: apply firewall changes within seconds (BIND's default batches them for 60 s).
+    Protection switched off: no response policy, so named answers every name (the zones stay loaded)."""
+    if not protection_on(protection):
+        return "    // protection is switched off: no response policy, nothing is blocked\n"
+    return (f'    response-policy {{ zone "{normalize_domain(layout.rpz_zone)}"; '
+            f'zone "{normalize_domain(layout.rpz_feeds_zone)}"; }} qname-wait-recurse no min-update-interval 5;\n')
+
+
 def _options_block(settings: Mapping[str, Any], layout: BindLayout) -> str:
     forwarders = " ".join(f"{address};" for address in _addresses(settings["forwarders"]))
     return (
@@ -79,10 +90,7 @@ def _options_block(settings: Mapping[str, Any], layout: BindLayout) -> str:
         "        window 5;\n"
         "        exempt-clients { 127.0.0.1; ::1; };\n"
         "    };\n"
-        # administrator rules first (their allow rules win), then the large feeds zone;
-        # min-update-interval: apply firewall changes within seconds (BIND's default batches them for 60 s)
-        f'    response-policy {{ zone "{normalize_domain(layout.rpz_zone)}"; '
-        f'zone "{normalize_domain(layout.rpz_feeds_zone)}"; }} qname-wait-recurse no min-update-interval 5;\n'
+        f"{_response_policy(layout, settings.get('protection'))}"
         "};\n"
     )
 
@@ -145,7 +153,7 @@ def _view(name: str, match: Iterable[str], body: Iterable[str]) -> str:
     return f'view "{name}" {{\n    match-clients {{ {" ".join(f"{m};" for m in match)} }};\n{inner}\n}};\n'
 
 
-def render_zones(cfg: Config, devices: Iterable[str] = ()) -> str:
+def render_zones(cfg: Config, devices: Iterable[str] = (), *, protection: bool = True) -> str:
     """zones.conf: the DNSSEC policy (separate KSK and ZSK), the two lab zones and the two response-policy zones.
 
     Every zone lives in views, even without device rules: the "lab" view serves everyone (everyone else once
@@ -154,7 +162,8 @@ def render_zones(cfg: Config, devices: Iterable[str] = ()) -> str:
     between no views and views moved every zone into a new view, so named reloaded them all and the threat
     feeds (about 500,000 names) stopped blocking for everyone for a few seconds (measured on the lab server).
     The lab zones are shared with in-view; BIND does not allow that for response-policy zones, so each view
-    loads the (read-only) policy files itself.
+    loads the (read-only) policy files itself. protection=False (the master switch is off) leaves the views
+    without a response policy: their zones stay loaded, so switching back on is a quick reconfig.
     """
     layout = cfg.bind
     forward, reverse, rpz, feeds = (normalize_domain(name) for name in
@@ -185,9 +194,11 @@ def render_zones(cfg: Config, devices: Iterable[str] = ()) -> str:
     views = [_view(MAIN_VIEW, [*(f"!{c}" for c in clients), "any"], [*lab_zones, *policy_zones])]
     for client in clients:
         own = device_zone(layout, client)
+        policy_line = (f'response-policy {{ zone "{own}"; zone "{rpz}"; zone "{feeds}"; }} '
+                       "qname-wait-recurse no min-update-interval 5;\n" if protection
+                       else "// protection is switched off: no response policy\n")
         views.append(_view(device_view(client), [client], [
-            f'response-policy {{ zone "{own}"; zone "{rpz}"; zone "{feeds}"; }} '
-            "qname-wait-recurse no min-update-interval 5;\n",
+            policy_line,
             f'zone "{forward}" {{ in-view "{MAIN_VIEW}"; }};\n',
             f'zone "{reverse}" {{ in-view "{MAIN_VIEW}"; }};\n',
             *policy_zones,

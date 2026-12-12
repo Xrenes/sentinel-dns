@@ -49,7 +49,7 @@ def zone_views(zones_conf: str) -> dict[str, list[str]]:
             found.setdefault(zone, []).append(view)
     return found
 
-CONFIG_SETTINGS = ("forwarders", "acl", "rrl_rps")
+CONFIG_SETTINGS = ("forwarders", "acl", "rrl_rps", "protection")
 RPZ_SERIAL, RPZ_DIGEST = "rpz_serial", "rpz_digest"
 FEEDS_SERIAL, FEEDS_DIGEST = "rpz_feeds_serial", "rpz_feeds_digest"
 FEEDS_CHECK_TIMEOUT = 300.0  # the feeds zone holds a few hundred thousand names
@@ -221,7 +221,8 @@ class BindSync:
         values = settings.get_many(conn, CONFIG_SETTINGS)
         changed = self._install_config({
             "options.conf": render_options(values, self.layout),
-            "zones.conf": render_zones(cfg, policies.devices(conn)),
+            "zones.conf": render_zones(cfg, policies.devices(conn),
+                                       protection=settings.protection_on(values["protection"])),
         })
         if reload and (changed or force):
             self._rndc("reconfig")

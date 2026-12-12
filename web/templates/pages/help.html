@@ -19,7 +19,7 @@
     <span class="guide-step">03</span>
     {{ icon('shield', 'guide-icon') }}
     <h2>Tune protection</h2>
-    <p>Enable blocklist categories, and add allow/block rules on <a href="/policies">Firewall</a>.</p>
+    <p>Enable blocklist categories, and add allow/block rules on <a href="/policies">Firewall</a>. Watch and control each device on <a href="/devices">Devices</a>.</p>
   </article>
   <article class="card guide-card reveal" style="--i:3">
     <span class="guide-step">04</span>
@@ -37,6 +37,9 @@
         ('Why was a website blocked?', 'Open Threats, search for the domain and check the Category and Source columns. Threat Intel means a public blocklist and Policy Rule means an administrator rule. Use Unblock to add an allow rule.'),
         ('What does DEMO DATA mean?', 'BIND is not attached (for example when running on Windows), so Sentinel simulates realistic lab traffic. With SENTINEL_MODE=bind on the DNS server, Sentinel manages a real BIND 9: every change is checked with named-checkzone / named-checkconf, written to BIND\'s files and applied with rndc, and the dashboard shows what BIND actually answered.'),
         ('What is DNSSEC and why re-sign?', 'DNSSEC adds signatures (RRSIG) to your records so resolvers can prove answers were not forged. Signatures expire, so the zone must be re-signed regularly; BIND does this automatically with dnssec-policy.'),
+        ('What does the PROTECTION switch at the top do?', 'It is the master switch for blocking. OFF: Sentinel keeps answering every lookup for every device, but blocks nothing (no threat feeds, no rules, no cut-off devices), and a red banner shows on every page until it is turned back on. Only an administrator can change it; it is recorded in the audit trail. On the server: dnsctl protection on|off.'),
+        ('How do I see each phone on my laptop hotspot?', 'Windows hotspot phones normally ask the hotspot itself (192.168.137.1) for names, so they all show as this PC. To see each one: run scripts\\windows\\hotspot-dns.ps1 on (Windows passes their lookups to the VM), allow the hotspot network with dnsctl acl 192.168.56.0/24 192.168.137.0/24, and on each phone set the DNS server to 192.168.56.10. Each phone then appears on Devices with its own 192.168.137.x address.'),
+        ('How is the time per app worked out?', 'DNS shows which servers a device contacts, not its screen. Lookups of one app less than 5 minutes apart count as one stretch of use, from the first to the last lookup plus one minute. It is an estimate: an app that keeps running in the background also counts.'),
         ('Why can only some networks use the server?', 'An open resolver can be abused for amplification attacks. The ACL limits recursion to your lab networks and Response Rate Limiting caps answers per client. Both are set on the Settings page; Sentinel writes them into BIND\'s configuration and applies them with rndc reconfig.'),
         ('Is query logging private?', 'Logs are only visible to signed-in users, are deleted after the retention period and client IPs can be anonymized in Settings.'),
       ] %}
@@ -85,6 +88,8 @@
         <tr><td><code>dnsctl stats</code></td><td>Dashboard stat cards (<code>--range 24h|7d</code> for totals)</td></tr>
         <tr><td><code>dnsctl logs --blocked --follow</code></td><td>Threats → live log</td></tr>
         <tr><td><code>dnsctl dnssec sign</code></td><td>Settings → Re-sign Zone</td></tr>
+        <tr><td><code>dnsctl protection off</code> / <code>on</code></td><td>The PROTECTION switch in the top bar</td></tr>
+        <tr><td><code>dnsctl acl 192.168.56.0/24 192.168.137.0/24</code></td><td>Settings → Recursion ACL</td></tr>
       </tbody>
     </table>
   </div>

@@ -2,7 +2,6 @@
 import { $, animateBars, api, countUp, fmt, html, poll } from './core.js';
 import { segmented, toast } from './ui.js';
 import { markUpdated } from './shell.js';
-import { openReport } from './device-report.js';
 import { COLORS, latencyChart, setSeries, trafficChart } from './charts.js';
 
 const REFRESH_MS = 30000;
@@ -77,5 +76,5 @@ start();
 
 $('#top-clients').addEventListener('click', (event) => {
   const client = clients[Number(event.target.closest('[data-row]')?.dataset.row)];
-  if (client) openReport(client, range, () => start());
+  if (client) window.location.href = `/devices/${encodeURIComponent(client.client_ip)}`;  // the device's own page
 });
