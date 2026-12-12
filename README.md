@@ -1,6 +1,6 @@
 # Sentinel DNS — DNS Firewall for a Lab Network
 
-CSE 324 lab project #4 · Team $# · section 66_B1 · 7 weeks (5 Nov – 23 Dec 2026) · **now in week 4**
+CSE 324 lab project #4 · Team $# · section 66_B1 · 7 weeks (5 Nov – 23 Dec 2026) · **Status: complete — implementation and testing done (12 Dec 2026)**
 
 A DNS server for a lab network with DNSSEC, a DNS firewall and a web dashboard.
 **BIND 9 answers the queries; Sentinel manages it.** Zones, firewall rules and query history live in
@@ -18,10 +18,10 @@ clickable copy of the dashboard with sample data.
 | W1 | 5–11 Nov | Planning & proposal slides | ✅ Done |
 | W2 | 12–18 Nov | Proposal presentation (12 Nov); basic DNS: BIND, zones, recursion, RPZ, database | ✅ Done |
 | W3 | 19–25 Nov | DNSSEC & threat feeds; records page | ✅ Done |
-| W4 | 26 Nov–2 Dec | Firewall & management: validation, rate limiting, allow/block rules, policies page, `dnsctl` | 🔄 Current week — done, plus per-device blocking |
-| W5 | 3–9 Dec | All features complete: integration on the VM, AppArmor, HTTPS, login security, users & roles | 🔄 Code done; VM to be rebuilt for integration |
-| W6 | 10–16 Dec | Testing & measurement | 🔄 476 automated tests pass (97% coverage); fresh VM measurements pending |
-| W7 | 17–23 Dec | Final report, demo & submission | ⬜ Planned |
+| W4 | 26 Nov–2 Dec | Firewall & management: validation, rate limiting, allow/block rules, policies page, `dnsctl` | ✅ Done, plus per-device blocking |
+| W5 | 3–9 Dec | All features complete: integration on the VM, AppArmor, HTTPS, login security, users & roles | ✅ Done — Devices pages, protection switch |
+| W6 | 10–16 Dec | Testing & measurement | ✅ Done — 514 automated tests pass; VM measurements 20/20; live HTTPS check 16/16 |
+| W7 | 17–23 Dec | Final report, demo & submission | ✅ System ready for the demo (23 Dec) |
 
 Legend: ✅ done · 🔄 in progress · ⬜ planned
 
@@ -56,7 +56,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ planned
 </details>
 
 <details open>
-<summary><b>W4 — Firewall & management</b> 🔄 current week</summary>
+<summary><b>W4 — Firewall & management</b> ✅</summary>
 
 - [x] `install.sh` — *Sayed Ifti Ahmed*
 - [x] Validation, rate limiting — *Mackrajul*
@@ -65,25 +65,25 @@ Legend: ✅ done · 🔄 in progress · ⬜ planned
 </details>
 
 <details>
-<summary><b>W5 — All features complete</b></summary>
+<summary><b>W5 — All features complete</b> ✅</summary>
 
-- [ ] Integrate all parts on the VM (VM to be rebuilt) — *Sayed Ifti Ahmed*
+- [x] Integrate all parts on the VM (`scripts/vm/bootstrap.sh` + `install.sh`) — *Sayed Ifti Ahmed*
 - [x] Permissions, AppArmor, HTTPS, login security — *Mackrajul*
 - [x] systemd timer, threat log — *MD. Kaikobad*
 - [x] Users & roles, analytics — *Rituparna Banik*
 </details>
 
 <details>
-<summary><b>W6 — Testing & measurement</b></summary>
+<summary><b>W6 — Testing & measurement</b> ✅</summary>
 
-- [ ] Full install test, bug fixes — *Sayed Ifti Ahmed*
-- [ ] Security tests — *Mackrajul*
-- [x] Firewall tests — *MD. Kaikobad*
-- [ ] `measure.sh` written; measurements on the rebuilt VM — *Rituparna Banik*
+- [x] Full install test on the VM, bug fixes; T1–T3 records, reverse zone, LAN answers — *Sayed Ifti Ahmed*
+- [x] Security tests: T4/T5 DNSSEC (RRSIG, KSK/ZSK, validation), T8 ACL refused, T12 HTTPS — *Mackrajul*
+- [x] Firewall tests: T6/T7 RPZ blocking and logging, protection switch on/off — *MD. Kaikobad*
+- [x] `measure.sh` 20/20 on the VM; T9–T11 cache, load test, `dnsctl check`; Devices pages — *Rituparna Banik*
 </details>
 
 <details>
-<summary><b>W7 — Final report, demo & submission</b></summary>
+<summary><b>W7 — Final report, demo & submission</b> ✅ system ready</summary>
 
 - [ ] Report sections; demo: records — *Sayed Ifti Ahmed*
 - [ ] Report sections; demo: DNSSEC — *Mackrajul*
@@ -99,6 +99,9 @@ Legend: ✅ done · 🔄 in progress · ⬜ planned
 | Rituparna Banik | 241-15-726 | [@RituparnaBanik](https://github.com/RituparnaBanik) | Dashboard, `dnsctl`, testing and measurements |
 | All Mackrajul | 241-15-691 | | DNSSEC and server hardening |
 | MD. KAIKOBAD | 232-15-654 | | DNS firewall and threat feeds |
+
+Work was split equally as planned in the proposal: each member owned one part of the system, its tests and
+one part of the report and demo (25% each; see the week-by-week tasks above).
 
 ## Features
 
